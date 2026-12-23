@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Label lanes</title>
+<style>
+:root { --bg: #0f1115; --panel: #171a21; --line: #2a2f3a; --text: #d8dce4; --dim: #8a92a3; --left: #ffc21a; --right: #35c4ff; --good: #59d18c; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, sans-serif; }
+main { max-width: 1500px; margin: 0 auto; padding: 10px 14px; }
+canvas { width: min(100%, calc((100vh - 190px) * 16 / 9)); aspect-ratio: 16 / 9; display: block; margin: 0 auto; cursor: crosshair; background: #000; touch-action: none; }
+.bar { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin: 8px 0; }
+button { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; font: inherit; cursor: pointer; }
+button:hover { border-color: var(--dim); }
+button.on { border-color: currentColor; background: #232833; }
+#left { color: var(--left); } #right { color: var(--right); }
+#progress { flex: 1; height: 8px; background: var(--panel); border-radius: 4px; overflow: hidden; min-width: 120px; }
+#progress div { height: 100%; background: var(--good); }
+kbd { background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; font-size: 12px; }
+p { color: var(--dim); margin: 6px 0; }
+</style>
+<main>
+    <div class="bar">
+        <button id="left"></button><button id="right"></button>
+        <button id="guess">Best guess <kbd>g</kbd></button><button id="none">Can't tell <kbd>x</kbd></button>
+        <button id="undo">Undo <kbd>z</kbd></button><button id="light">Brighten <kbd>b</kbd></button>
+        <button id="next">Next <kbd>space</kbd></button>
+        <span id="count"></span><div id="progress"><div></div></div>
+        <button id="back">‹</button><button id="forward">›</button>
+    </div>
+    <canvas id="view" width="1280" height="720"></canvas>
+    <p>Mark the two edges of <b>the lane you're driving in</b>. Click 3 or more points along the middle of each painted line, from the bottom of the picture to as far as you can see it. For a double line, use the line closest to your lane. <kbd>space</kbd> moves from left line to right line to the next picture. <kbd>tab</kbd> switches between the two lines. Drag a point to move it.</p>
+    <p><b>Best guess:</b> the paint is hidden or worn away, but you can tell where the edge of the lane is; click points there. <b>Can't tell:</b> there's no line and no sensible place for one, such as in an intersection or on a road without lines.</p>
+</main>
+<script type="module">
+const $ = id => document.getElementById(id)
+const canvas = $("view"), g = canvas.getContext("2d"), image = new Image()
+const COLOR = { left: "#ffc21a", right: "#35c4ff" }
+const frames = await (await fetch("/data/labels/frames.json")).json()
+const saved = await (await fetch("/labels")).json()
+let at = Math.max(0, frames.findIndex(f => !saved[f.id])), side = "left", label, brighten = false, mouse = null, drag = null, history = []
+
+const blank = () => ({ state: "clear", points: [] })
+const done = s => label[s].state === "none" || label[s].points.length >= 2
+
+function open(i) {
+    at = Math.max(0, Math.min(frames.length - 1, i))
+    const old = saved[frames[at].id]
+    label = old ? structuredClone({ left: old.left, right: old.right }) : { left: blank(), right: blank() }
+    side = "left"
+    history = []
+    brighten = frames[at].brightness < 100
+    image.src = `/data/labels/${frames[at].image}`
+}
+
+function paint(ctx) {
+    for (const s of ["left", "right"]) {
+        const { state, points } = label[s]
+        ctx.strokeStyle = ctx.fillStyle = COLOR[s]
+        ctx.lineWidth = s === side ? 2 : 1
+        ctx.setLineDash(state === "guess" ? [8, 6] : [])
+        ctx.beginPath()
+        points.forEach(p => ctx.lineTo(...p))
+        ctx.stroke()
+        ctx.setLineDash([])
+        points.forEach(p => { ctx.beginPath(); ctx.arc(...p, 3.5, 0, 7); ctx.stroke() })
+    }
+}
+
+function render() {
+    g.filter = brighten ? "brightness(2.6)" : "none"
+    g.drawImage(image, 0, 0)
+    g.filter = "none"
+    paint(g)
+    if (mouse) {   // magnifier, drawn over the sky on the side away from the mouse
+        const zoom = 5, size = 300, left = mouse[0] < 640 ? 1280 - size - 10 : 10
+        g.save()
+        g.beginPath(); g.rect(left, 10, size, size); g.clip()
+        g.translate(left + size / 2, 10 + size / 2)
+        g.scale(zoom, zoom)
+        g.translate(-mouse[0], -mouse[1])
+        g.imageSmoothingEnabled = false
+        g.filter = brighten ? "brightness(2.6)" : "none"
+        g.drawImage(image, 0, 0)
+        g.restore()
+        g.strokeStyle = "#fff"
+        g.lineWidth = 1
+        g.strokeRect(left, 10, size, size)
+        g.strokeStyle = COLOR[side]
+        g.beginPath()
+        g.moveTo(left + size / 2 - 25, 10 + size / 2); g.lineTo(left + size / 2 + 25, 10 + size / 2)
+        g.moveTo(left + size / 2, 10 + size / 2 - 25); g.lineTo(left + size / 2, 10 + size / 2 + 25)
+        g.stroke()
+    }
+    for (const s of ["left", "right"]) {
+        const { state, points } = label[s]
+        $(s).textContent = `${s} line: ${state === "none" ? "can't tell" : points.length + (points.length === 1 ? " point" : " points") + (state === "guess" ? ", best guess" : "")}`
+        $(s).classList.toggle("on", s === side)
+    }
+    $("guess").classList.toggle("on", label[side].state === "guess")
+    $("none").classList.toggle("on", label[side].state === "none")
+    $("light").classList.toggle("on", brighten)
+    const n = frames.filter(f => saved[f.id]).length
+    $("count").textContent = `picture ${at + 1}, ${n} of ${frames.length} labeled`
+    $("progress").firstElementChild.style.width = `${100 * n / frames.length}%`
+}
+
+async function next() {
+    if (!done(side)) return flash(side)
+    if (side === "left") { side = "right"; return render() }
+    if (!done("left")) { side = "left"; flash("left"); return render() }
+    const entry = { id: frames[at].id, ...structuredClone(label) }
+    for (const s of ["left", "right"]) entry[s].points = entry[s].state === "none" ? [] : entry[s].points.map(p => p.map(v => Math.round(v * 10) / 10))
+    const reply = await fetch("/labels", { method: "POST", body: JSON.stringify(entry) })
+    if (!reply.ok) return alert("Saving failed. Check that the viewer is still running.")
+    saved[entry.id] = entry
+    if (frames.every(f => saved[f.id])) alert("All done, thank you!")
+    open(at + 1)
+}
+
+function flash(s) {
+    $(s).animate([{ background: "#a33" }, { background: "#232833" }], 500)
+}
+
+const remember = () => history.push(structuredClone({ label, side }))   // call before every change to the label
+
+function setState(state) {
+    remember()
+    label[side].state = label[side].state === state ? "clear" : state
+    render()
+}
+
+function undo() {
+    if (!history.length) return
+    ({ label, side } = history.pop())
+    drag = null
+    render()
+}
+
+const position = e => [e.offsetX / canvas.clientWidth * 1280, e.offsetY / canvas.clientHeight * 720]
+canvas.onpointerdown = e => {
+    const p = position(e)
+    canvas.setPointerCapture(e.pointerId)
+    for (const s of [side, side === "left" ? "right" : "left"]) {
+        const hit = label[s].points.find(q => Math.hypot(q[0] - p[0], q[1] - p[1]) < 9)
+        if (hit) { side = s; remember(); drag = hit; return render() }
+    }
+    remember()
+    if (label[side].state === "none") label[side].state = "clear"
+    label[side].points.push(p)
+    label[side].points.sort((a, b) => b[1] - a[1])
+    drag = p
+    render()
+}
+canvas.onpointermove = e => {
+    mouse = position(e)
+    if (drag) [drag[0], drag[1]] = mouse
+    render()
+}
+canvas.onpointerup = () => { drag = null; if (JSON.stringify(history.at(-1)?.label) === JSON.stringify(label)) history.pop(); label[side].points.sort((a, b) => b[1] - a[1]); render() }
+canvas.onpointerleave = () => { mouse = null; render() }
+image.onload = render
+$("left").onclick = () => { side = "left"; render() }
+$("right").onclick = () => { side = "right"; render() }
+$("guess").onclick = () => setState("guess")
+$("none").onclick = () => setState("none")
+$("undo").onclick = undo
+$("light").onclick = () => { brighten = !brighten; render() }
+$("next").onclick = next
+$("back").onclick = () => open(at - 1)
+$("forward").onclick = () => open(at + 1)
+document.onkeydown = e => {
+    const actions = { " ": next, Enter: next, g: $("guess").onclick, x: $("none").onclick, z: undo, b: $("light").onclick, Tab: () => { side = side === "left" ? "right" : "left"; render() }, 1: $("left").onclick, 2: $("right").onclick, ArrowLeft: $("back").onclick, ArrowRight: $("forward").onclick }
+    if (!actions[e.key] || e.ctrlKey || e.metaKey) return
+    e.preventDefault()
+    document.activeElement.blur()
+    actions[e.key]()
+}
+open(at)
+</script>
+</html>

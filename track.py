@@ -1,0 +1,180 @@
+"""Turn the network's raw lane points into a lane we trust, or into "off".
+
+python track.py data/DRIVE.res18.json     writes data/DRIVE.res18-clean.json, which the viewer shows as another run
+
+It goes through the frames in order and only uses the past, so the same Tracker can run live. Every frame ends in one state:
+    both    both lines passed every check
+    left    only the left line passed; the right one is placed one lane width away (also "right")
+    off     nothing can be trusted: do not steer
+
+Geometry: on a flat road a point at image row y is HEIGHT * FOCAL / (y - HORIZON) meters away, and one pixel there is
+HEIGHT / (y - HORIZON) meters wide. A lane line is x = a + b * (y - HORIZON) + c / (y - HORIZON), where b is its distance
+to the side of the camera in units of HEIGHT, a is the direction of the road, and c is its curvature.
+"""
+import argparse
+import json
+from pathlib import Path
+
+import numpy as np
+
+HORIZON = 391          # image row where the two lines meet, median over the first drive
+CENTER_X = 710         # image column where they meet when the car points along the road, same source
+LANE_WIDTH = 3.66      # meters (12 feet), assumed
+HEIGHT = 1.52          # camera height in meters: what makes the usual lane come out LANE_WIDTH wide. Replace with a tape measurement
+FOCAL = 907            # pixels, for a 70 degree wide view, a guess. Only affects heading and curvature
+
+FIRST_ROW = 425        # rows closer to the horizon than this are too small to measure
+NEAR, FAR = 620, 500   # rows where lines are compared between frames
+MIN_FOUND = 0.7        # share of rows where the network must have found the line
+BEST_POINTS = 0.8      # share of the points that must lie on a smooth line; the rest are ignored as strays
+MAX_RESIDUAL = 5       # pixels: typical distance of those points from the line
+WIDTH_RANGE = (2.9, 4.3)     # meters
+WIDTH_STEP = 0.12      # a lane may differ by this share from the recent width
+MAX_HORIZON_ERROR = 14 # pixels: where the two lines meet, compared to HORIZON. This is the check that they are parallel
+JUMP = 0.15            # meters a line may move from one frame to the next
+JUMP_SPEED = 0.6       # plus this many meters per second since the line was last trusted
+MAX_ONE_LINE = 2.0     # seconds on one line before switching off
+MAX_GAP = 0.3          # seconds without a trusted frame before switching off
+REACQUIRE = 0.5        # seconds both lines must be good before switching on
+MAX_OFFSET = 1.2       # meters from the lane center: more than this is a lane change or a turn
+SMOOTH = 0.4           # weight of the newest frame
+
+
+def meters_per_pixel(row):
+    return HEIGHT / (row - HORIZON)
+
+
+def x_of(line, rows):
+    d = np.asarray(rows, float) - HORIZON
+    return line[0] + line[1] * d + line[2] / d
+
+
+def fit_line(rows, xs):
+    """Fit one line to the points, ignoring outliers. Returns (a, b, c), or None if the points do not form a line."""
+    use = rows >= FIRST_ROW
+    expected = use.sum()
+    use &= np.isfinite(xs)
+    if use.sum() < MIN_FOUND * expected:
+        return None
+    d, x = rows[use] - HORIZON, xs[use]
+    basis = np.stack([np.ones(len(d)), d, 1 / d], axis=1)
+    straight = np.array([[0, 0, 4 / 1500]])  # pulls the curvature toward zero, since these roads are nearly straight
+    weight = np.ones(len(d))
+    for _ in range(6):
+        line = np.linalg.lstsq(np.vstack([basis * weight[:, None], straight]), np.append(x * weight, 0), rcond=None)[0]
+        error = np.abs(basis @ line - x)
+        weight = np.sqrt(1 / np.maximum(1, error / 3))
+    best = np.sort(error)[:int(np.ceil(BEST_POINTS * len(error)))]
+    return line if np.sqrt((best ** 2).mean()) < MAX_RESIDUAL else None
+
+
+def as_pair(left, right):
+    """Width in meters and the row error of the point where the lines meet."""
+    slope = right[1] - left[1]
+    return slope * HEIGHT, (left[0] - right[0]) / slope if slope > 0 else np.inf
+
+
+def moved(line, before):
+    """Meters the line moved sideways, at the worse of the two rows."""
+    return max(abs(x_of(line, row) - x_of(before, row)) * meters_per_pixel(row) for row in (NEAR, FAR))
+
+
+class Tracker:
+    def __init__(self):
+        self.lane = None          # smoothed (left, right) while on
+        self.width = LANE_WIDTH   # recent lane width
+        self.last_good = self.last_both = self.good_since = self.candidate = None
+
+    def switch_off(self, why):
+        self.lane = self.good_since = self.candidate = None
+        return "off", why
+
+    def update(self, t, rows, left_xs, right_xs):
+        """Returns (state, reason). The trusted lines are in self.lane, or None when off."""
+        left, right = fit_line(rows, left_xs), fit_line(rows, right_xs)
+        pair_problem = "line missing or ragged"
+        if left is not None and right is not None:
+            width, horizon_error = as_pair(left, right)
+            offset = -(left[1] + right[1]) / 2 * HEIGHT
+            if not WIDTH_RANGE[0] < width < WIDTH_RANGE[1] or abs(width / self.width - 1) > WIDTH_STEP:
+                pair_problem = "lane width"
+            elif abs(horizon_error) > MAX_HORIZON_ERROR:
+                pair_problem = "lines not parallel"
+            elif abs(offset) > MAX_OFFSET:
+                return self.switch_off("far from lane center")
+            else:
+                pair_problem = None
+
+        if self.lane is None:
+            if pair_problem:
+                self.good_since = self.candidate = None
+                self.width += 0.02 * (LANE_WIDTH - self.width)
+                return "off", pair_problem
+            if self.candidate and max(moved(left, self.candidate[0]), moved(right, self.candidate[1])) > JUMP:
+                self.good_since = None
+            self.candidate = (left, right)
+            self.good_since = t if self.good_since is None else self.good_since
+            if t - self.good_since < REACQUIRE:
+                return "off", "waiting for steady lines"
+            self.lane, self.last_good, self.last_both = (left, right), t, t
+            return "both", ""
+
+        allowed = JUMP + JUMP_SPEED * (t - self.last_good)
+        left_ok = left is not None and moved(left, self.lane[0]) < allowed
+        right_ok = right is not None and moved(right, self.lane[1]) < allowed
+        if not pair_problem and left_ok and right_ok:
+            state, new = "both", (left, right)
+            self.width += 0.02 * (width - self.width)
+            self.last_both = t
+        elif left_ok or right_ok:
+            if left_ok and right_ok:  # the pair is implausible but neither line jumped: keep the one that moved less
+                left_ok = moved(left, self.lane[0]) <= moved(right, self.lane[1])
+            shift = np.array([0, self.width / HEIGHT, 0])
+            state, new = ("left", (left, left + shift)) if left_ok else ("right", (right - shift, right))
+            if t - self.last_both > MAX_ONE_LINE:
+                return self.switch_off("one line for too long")
+        elif t - self.last_good > MAX_GAP:
+            return self.switch_off(pair_problem or "line jumped")
+        else:
+            return "off", pair_problem or "line jumped"
+        self.lane = tuple(old + SMOOTH * (now - old) for old, now in zip(self.lane, new))
+        self.last_good = t
+        return state, pair_problem or ("" if state == "both" else "line jumped")
+
+
+def track(run):
+    rows = np.array(run["rows"], float)
+    points = [np.where(np.array(run[side], float) < 0, np.nan, np.array(run[side], float)) for side in ("left", "right")]
+    out = {key: run[key] for key in ("model", "view", "rows", "t", "brightness", "left_conf", "right_conf")}
+    out |= {key: [] for key in ("left", "right", "state", "reason", "lane", "offset", "heading", "curvature")}
+    tracker = Tracker()
+    for i, t in enumerate(run["t"]):
+        state, reason = tracker.update(t, rows, points[0][i], points[1][i])
+        out["state"].append(state)
+        out["reason"].append(reason)
+        if state == "off":
+            for side in ("left", "right"):
+                out[side].append([-1] * len(rows))
+            for key in ("lane", "offset", "heading", "curvature"):
+                out[key].append(None)
+            continue
+        for side, line in zip(("left", "right"), tracker.lane):
+            out[side].append([-1 if row < FIRST_ROW else round(float(x_of(line, row)), 1) for row in rows])
+        out["lane"].append([[round(float(v), 4) for v in line] for line in tracker.lane])        # a, b, c of both lines
+        a, b, c = (tracker.lane[0] + tracker.lane[1]) / 2
+        out["offset"].append(round(float(-b * HEIGHT), 3))                                     # meters right of the lane center
+        out["heading"].append(round(float(np.degrees((a - CENTER_X) / FOCAL)), 2))              # degrees, road direction seen from the car, + is right
+        out["curvature"].append(round(float(2 * c / (FOCAL ** 2 * HEIGHT)), 6))                 # 1/meters, + is a right curve
+    return out
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("run", type=Path, help="a json file from lanes.py")
+    args = ap.parse_args()
+    raw = json.loads(args.run.read_text())
+    clean = track(raw)
+    clean["run"] = raw["run"] + "-clean"
+    path = args.run.with_suffix("").with_suffix(f".{clean['run']}.json")
+    path.write_text(json.dumps(clean, separators=(",", ":")))
+    print(f"wrote {path}")

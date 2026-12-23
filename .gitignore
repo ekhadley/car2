@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+.claude/
+models/
+figures/
+# Drive videos and detections are too big. The labels, their pictures and the viewer's marks are kept.
+data/*
+!data/labels/
+!data/*.marks.json

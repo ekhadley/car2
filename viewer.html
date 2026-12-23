@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lane viewer</title>
+<style>
+:root { --bg: #0f1115; --panel: #171a21; --line: #2a2f3a; --text: #d8dce4; --dim: #8a92a3; --left: #ffc21a; --right: #35c4ff; --bad: #ff5c5c; --mark: #c78bff; --good: #59d18c; --one: #ffaa28; --steer: #ff7ae0; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, sans-serif; }
+main { max-width: 1500px; margin: 0 auto; padding: 10px 14px 30px; display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 12px; }
+#stage { position: relative; background: #000; aspect-ratio: 16 / 9; max-height: 54vh; margin: 0 auto; width: 100%; }
+#stage video, #stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.bar { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 8px 0; }
+button, select, input[type=text] { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; font: inherit; }
+button { cursor: pointer; }
+button:hover { border-color: var(--dim); }
+label { display: inline-flex; gap: 5px; align-items: center; cursor: pointer; }
+#clock { font-variant-numeric: tabular-nums; min-width: 130px; }
+.chart { margin-top: 8px; }
+.chart p { margin: 0 0 3px; color: var(--dim); font-size: 12px; }
+.chart canvas { width: 100%; display: block; background: var(--panel); border-radius: 6px; cursor: crosshair; touch-action: none; }
+aside section { background: var(--panel); border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
+aside h2 { font-size: 13px; margin: 0 0 6px; color: var(--dim); font-weight: 600; }
+dl { display: grid; grid-template-columns: 1fr auto; gap: 3px 8px; margin: 0; font-variant-numeric: tabular-nums; }
+dt { color: var(--dim); } dd { margin: 0; text-align: right; }
+#marks { max-height: 32vh; overflow: auto; }
+#marks div { display: flex; gap: 6px; align-items: baseline; padding: 3px 0; border-top: 1px solid var(--line); }
+#marks a { color: var(--mark); cursor: pointer; font-variant-numeric: tabular-nums; }
+#marks span { flex: 1; overflow-wrap: anywhere; }
+#marks button { padding: 0 6px; border: 0; color: var(--dim); }
+#note { width: 100%; margin-bottom: 6px; }
+kbd { background: var(--bg); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; font-size: 12px; }
+#keys { color: var(--dim); font-size: 12px; line-height: 1.9; }
+@media (max-width: 900px) { main { grid-template-columns: minmax(0, 1fr); padding: 6px; } #keys { display: none; } }
+</style>
+<main>
+<div>
+    <div class="bar"><select id="drive"></select><span id="runs" class="bar" style="margin:0"></span><a href="/label" style="color:var(--dim); margin-left:auto">label frames</a></div>
+    <div id="stage"><video id="video" muted playsinline preload="auto"></video><canvas id="overlay"></canvas></div>
+    <div class="bar">
+        <button id="play">Play</button>
+        <button data-step="-1">‹ frame</button><button data-step="1">frame ›</button>
+        <button data-bad="-1">‹ problem</button><button data-bad="1">problem ›</button>
+        <select id="speed"><option>0.1</option><option>0.25</option><option>0.5</option><option selected>1</option><option>2</option><option>4</option><option>8</option></select>×
+        <span id="clock"></span>
+        <label><input type="checkbox" id="show-lines" checked>lines</label>
+        <label><input type="checkbox" id="show-fill" checked>lane fill</label>
+        <label><input type="checkbox" id="show-center" checked>center</label>
+        <label><input type="checkbox" id="show-steer" checked>steering</label>
+    </div>
+    <div class="chart"><p>Whole drive: brightness (gray), <span style="color:var(--bad)">problem or off</span>, <span style="color:var(--one)">one line only</span>, <span style="color:var(--mark)">marks</span>. Click to jump.</p><canvas id="overview" height="64"></canvas></div>
+    <div class="chart"><p><span style="color:var(--steer)">Steering wheel angle</span> the controller asks for, 30 seconds around now. Up is right, down is left. The top and bottom are its limit, ±6°; dashed lines are ±3°. Gaps are where it is off.</p><canvas id="steer" height="110"></canvas></div>
+    <div class="chart"><p>Position in lane, 30 seconds around now. Up is right of your usual position, down is left. Dashed lines are 0.5 m.</p><canvas id="offset" height="130"></canvas></div>
+    <div class="chart"><p>Confidence, 0 to 1: <span style="color:var(--left)">left line</span>, <span style="color:var(--right)">right line</span></p><canvas id="conf" height="80"></canvas></div>
+</div>
+<aside>
+    <section><h2>This frame</h2><dl id="now"></dl></section>
+    <section><h2>Whole drive</h2><dl id="summary"></dl></section>
+    <section><h2>Marks</h2><input type="text" id="note" placeholder="Note, then Enter to mark this moment"><div id="marks"></div></section>
+    <section id="keys"><kbd>space</kbd> play · <kbd>←</kbd> <kbd>→</kbd> frame<br><kbd>shift</kbd>+<kbd>←</kbd> <kbd>→</kbd> 5 seconds<br><kbd>p</kbd> <kbd>n</kbd> previous / next problem<br><kbd>[</kbd> <kbd>]</kbd> slower / faster<br><kbd>m</kbd> mark this moment<br><kbd>l</kbd> hide / show overlays</section>
+</aside>
+</main>
+<script type="module">
+const $ = id => document.getElementById(id)
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+const C = Object.fromEntries(["line", "text", "dim", "left", "right", "bad", "mark", "good", "steer"].map(n => [n, css("--" + n)]))
+const OTHER = { left: "#ff7ab8", right: "#8ef08a" }   // line colors of a second run shown for comparison
+const LANE_METERS = 3.6                                 // assumed lane width, used to turn pixels into meters
+const NEAR_ROW = 620                                    // image row where the position in the lane is measured
+const FRAME_W = 1280, FRAME_H = 720
+const video = $("video")
+let drives = [], drive, shown = [], marks = [], hidden = false, now = 0
+
+const clock = t => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, "0")}`
+const median = a => a.slice().sort((x, y) => x - y)[Math.floor(a.length / 2)]
+
+// Adds to a run: the row index used for measuring, offset (m, null where a line is missing), bad (per frame), problems ([start, end] seconds)
+function measure(run) {
+    const k = run.rows.reduce((best, y, i) => Math.abs(y - NEAR_ROW) < Math.abs(run.rows[best] - NEAR_ROW) ? i : best, 0)
+    const ok = run.t.map((_, i) => run.left[i][k] >= 0 && run.right[i][k] >= 0)
+    const width = run.t.map((_, i) => ok[i] ? run.right[i][k] - run.left[i][k] : null)
+    const center = run.t.map((_, i) => ok[i] ? (run.right[i][k] + run.left[i][k]) / 2 : null)
+    run.k = k
+    run.usualWidth = median(width.filter(w => w !== null))
+    run.usualCenter = median(center.filter(c => c !== null))
+    if (run.state) {   // from track.py, which has its own offset and decides itself when to switch off
+        const usual = median(run.offset.filter(o => o !== null))
+        run.offset = run.offset.map(o => o === null ? null : o - usual)
+        run.bad = run.state.map(s => s === "off")
+    } else {
+        run.offset = run.t.map((_, i) => ok[i] ? (run.usualCenter - center[i]) / width[i] * LANE_METERS : null)
+        run.bad = run.t.map((_, i) => !ok[i] || Math.abs(width[i] / run.usualWidth - 1) > 0.2)
+    }
+    run.problems = []
+    run.t.forEach((t, i) => {
+        if (!run.bad[i]) return
+        const last = run.problems.at(-1)
+        if (last && t - last[1] < 1) last[1] = t
+        else run.problems.push([t, t])
+    })
+    run.problems = run.problems.filter(([a, b]) => b - a > 0.15)
+}
+
+const oneLine = (run, i) => run.state && (run.state[i] === "left" || run.state[i] === "right")
+const STATUS = { both: "both lines", left: "left line only", right: "right line only" }
+
+function indexAt(run, t) {
+    let lo = 0, hi = run.t.length - 1
+    while (lo < hi) {
+        const mid = (lo + hi + 1) >> 1
+        if (run.t[mid] <= t + 0.005) lo = mid
+        else hi = mid - 1
+    }
+    return lo
+}
+
+function fit(canvas, height) {
+    const w = canvas.clientWidth, h = height ?? canvas.clientHeight, dpr = devicePixelRatio
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+        canvas.width = Math.round(w * dpr)
+        canvas.height = Math.round(h * dpr)
+        if (height) canvas.style.height = height + "px"
+    }
+    const g = canvas.getContext("2d")
+    g.setTransform(dpr, 0, 0, dpr, 0, 0)
+    g.clearRect(0, 0, w, h)
+    return [g, w, h]
+}
+
+function drawOverlay() {
+    const [g, w, h] = fit($("overlay"))
+    if (hidden || !shown.length) return
+    const scale = Math.min(w / FRAME_W, h / FRAME_H)
+    g.translate((w - FRAME_W * scale) / 2, (h - FRAME_H * scale) / 2)
+    g.scale(scale, scale)
+    shown.forEach((run, order) => {
+        const i = indexAt(run, now), colors = order ? OTHER : C
+        if (now > run.t.at(-1) + 0.1) return
+        const pts = side => run[side][i].map((x, k) => [x, run.rows[k]]).filter(p => p[0] >= 0)
+        const left = pts("left"), right = pts("right")
+        if (!order && $("show-fill").checked && left.length && right.length) {
+            g.fillStyle = run.bad[i] ? "rgba(255,92,92,.22)" : oneLine(run, i) ? "rgba(255,170,40,.28)" : "rgba(89,209,140,.20)"
+            g.beginPath()
+            left.concat(right.slice().reverse()).forEach(p => g.lineTo(...p))
+            g.fill()
+        }
+        if ($("show-lines").checked) for (const [side, line] of [["left", left], ["right", right]]) {
+            g.strokeStyle = g.fillStyle = colors[side]
+            g.lineWidth = 3
+            g.beginPath()
+            line.forEach(p => g.lineTo(...p))
+            g.stroke()
+            line.forEach(([x, y]) => { g.beginPath(); g.arc(x, y, 4, 0, 7); g.fill() })
+        }
+        if (!order && $("show-center").checked && run.offset[i] !== null) {
+            const y = run.rows[run.k], center = (run.left[i][run.k] + run.right[i][run.k]) / 2
+            g.lineWidth = 4
+            g.strokeStyle = C.dim
+            g.beginPath(); g.moveTo(run.usualCenter, y - 22); g.lineTo(run.usualCenter, y + 22); g.stroke()
+            g.strokeStyle = "#fff"
+            g.beginPath(); g.moveTo(center, y - 14); g.lineTo(center, y + 14); g.stroke()
+        }
+        if (!order && run.steer && $("show-steer").checked) drawSteering(g, run, i)
+    })
+}
+
+// The path the asked-for steering would take, the point it aims at, and a gauge with the wheel angle
+function drawSteering(g, run, i) {
+    const { max, horizon, focal, height, distance, degrees_per_curvature } = run.steering
+    const angle = run.steer[i], cx = 640, cy = 60, half = 260
+    g.fillStyle = "rgba(10,12,16,.72)"
+    g.beginPath(); g.roundRect(cx - half - 30, 12, 2 * half + 60, 92, 10); g.fill()
+    g.strokeStyle = C.dim
+    g.lineWidth = 2
+    g.beginPath(); g.moveTo(cx - half, cy + 22); g.lineTo(cx + half, cy + 22)
+    for (let d = -max; d <= max; d++) { const x = cx + d / max * half; g.moveTo(x, cy + (d % 3 ? 17 : 11)); g.lineTo(x, cy + 27) }
+    g.stroke()
+    g.textAlign = "center"
+    g.font = "600 30px system-ui"
+    g.fillStyle = angle === null ? C.dim : "#fff"
+    g.fillText(angle === null ? "steering off" : Math.abs(angle) < 0.05 ? "0.0°" : `${angle < 0 ? "◀ " : ""}${Math.abs(angle).toFixed(1)}° ${angle < 0 ? "left" : "right"}${angle > 0 ? " ▶" : ""}`, cx, 46)
+    if (angle === null) return
+    g.fillStyle = C.steer
+    const end = cx + angle / max * half
+    g.fillRect(Math.min(cx, end), cy + 16, Math.abs(end - cx), 12)
+    g.beginPath(); g.arc(end, cy + 22, 9, 0, 7); g.fill()
+    g.strokeStyle = C.steer
+    g.lineWidth = 6
+    g.beginPath()
+    for (let z = height * focal / (720 - horizon); z <= distance; z += 0.5) g.lineTo(run.ahead[i] + angle / degrees_per_curvature * z / 2 * focal, horizon + height * focal / z)
+    g.stroke()
+    g.lineWidth = 3
+    g.strokeStyle = "#fff"
+    g.beginPath(); g.arc(...run.aim[i], 9, 0, 7); g.stroke()
+}
+
+function drawOverview() {
+    const [g, w, h] = fit($("overview"), 64), run = shown[0], total = video.duration || 1
+    const x = t => t / total * w
+    if (run) {
+        g.fillStyle = "#4a5160"
+        for (let px = 0; px < w; px++) {
+            const t = px / w * total
+            if (t > run.t.at(-1)) break
+            const bar = run.brightness[indexAt(run, t)] / 255 * (h - 12)
+            g.fillRect(px, h - bar, 1, bar)
+        }
+        g.fillStyle = C.bad
+        run.problems.forEach(([a, b]) => g.fillRect(x(a), 0, Math.max(1.5, x(b) - x(a)), 8))
+        g.fillStyle = "#ffaa28"
+        run.t.forEach((t, i) => { if (oneLine(run, i)) g.fillRect(x(t), 9, 1, 4) })
+    }
+    g.fillStyle = C.mark
+    marks.forEach(m => { g.beginPath(); g.arc(x(m.t), 16, 4, 0, 7); g.fill() })
+    g.strokeStyle = C.dim
+    g.strokeRect(x(now - 15), 0.5, x(30), h - 1)
+    g.fillStyle = "#fff"
+    g.fillRect(x(now) - 1, 0, 2, h)
+}
+
+// Plots 30 seconds of the main run around the current time. series: [values, color]; toY maps a value to a height
+function drawDetail(id, height, series, toY, guides) {
+    const [g, w, h] = fit($(id), height), run = shown[0]
+    const x = t => (t - now + 15) / 30 * w
+    if (run) {
+        const from = indexAt(run, now - 15), to = indexAt(run, now + 15)
+        g.fillStyle = "rgba(255,92,92,.25)"
+        run.problems.filter(([a, b]) => b > now - 15 && a < now + 15).forEach(([a, b]) => g.fillRect(x(a), 0, Math.max(1.5, x(b) - x(a)), h))
+        g.strokeStyle = C.line
+        guides.forEach(v => { g.setLineDash(v ? [4, 5] : []); g.beginPath(); g.moveTo(0, toY(v, h)); g.lineTo(w, toY(v, h)); g.stroke() })
+        g.setLineDash([])
+        g.lineWidth = 1.5
+        for (const [values, color] of series(run)) {
+            g.strokeStyle = color
+            g.beginPath()
+            let pen = false
+            for (let i = from; i <= to; i++) {
+                if (values[i] === null) { pen = false; continue }
+                pen ? g.lineTo(x(run.t[i]), toY(values[i], h)) : g.moveTo(x(run.t[i]), toY(values[i], h))
+                pen = true
+            }
+            g.stroke()
+        }
+    }
+    g.fillStyle = "#fff"
+    g.fillRect(w / 2 - 1, 0, 2, h)
+}
+
+function table(id, rows) {
+    $(id).innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")
+}
+
+function render() {
+    drawOverlay()
+    drawOverview()
+    drawDetail("steer", 110, run => run.steer ? [[run.steer, C.steer]] : [], (v, h) => h / 2 - v / 6.3 * h / 2, [-3, 0, 3])
+    drawDetail("offset", 130, run => [[run.offset, C.good]], (v, h) => h / 2 - v / 1.5 * h / 2, [-1, -0.5, 0, 0.5, 1])
+    drawDetail("conf", 80, run => [[run.left_conf, C.left], [run.right_conf, C.right]], (v, h) => h - 4 - v * (h - 8), [0.5])
+    $("clock").textContent = `${clock(now)} / ${clock(video.duration || 0)}`
+    const run = shown[0]
+    if (!run) return
+    const i = indexAt(run, now), off = run.offset[i]
+    table("now", [
+        ["left line", run.left_conf[i].toFixed(2)],
+        ["right line", run.right_conf[i].toFixed(2)],
+        ["position", off === null ? "unknown" : `${Math.abs(off).toFixed(2)} m ${off > 0 ? "right" : "left"}`],
+        ["brightness", run.brightness[i]],
+        ["status", run.bad[i] ? `<span style="color:var(--bad)">${run.state ? "off" : "problem"}</span>` : `<span style="color:${oneLine(run, i) ? "var(--one)" : "var(--good)"}">${run.state ? STATUS[run.state[i]] : "ok"}</span>`],
+        ...(run.state ? [["reason", run.reason[i] || "-"], ["heading", run.heading[i] === null ? "-" : run.heading[i].toFixed(1) + "°"]] : []),
+    ])
+}
+
+function seek(t) {
+    now = Math.max(0, Math.min(video.duration || 0, t))
+    video.currentTime = now
+    render()
+}
+
+function step(n) {
+    video.pause()
+    const run = shown[0]
+    seek(run ? run.t[Math.max(0, Math.min(run.t.length - 1, indexAt(run, now) + n))] + 0.004 : now + n / 30)
+}
+
+function jumpToProblem(dir) {
+    const all = shown[0].problems
+    const target = dir > 0 ? all.find(p => p[0] > now + 0.1) : all.findLast(p => p[0] < now - 1)
+    if (target) seek(target[0])
+}
+
+async function saveMarks() {
+    await fetch(`/data/${drive.name}.marks.json`, { method: "POST", body: JSON.stringify(marks) })
+    listMarks()
+    render()
+}
+
+function listMarks() {
+    $("marks").replaceChildren(...marks.map((m, i) => {
+        const row = document.createElement("div"), link = document.createElement("a"), text = document.createElement("span"), del = document.createElement("button")
+        link.textContent = clock(m.t)
+        link.onclick = () => seek(m.t)
+        text.textContent = m.note
+        del.textContent = "×"
+        del.onclick = () => { marks.splice(i, 1); saveMarks() }
+        row.append(link, text, del)
+        return row
+    }))
+}
+
+function addMark(note) {
+    marks.push({ t: Math.round(now * 1000) / 1000, note })
+    marks.sort((a, b) => a.t - b.t)
+    saveMarks()
+}
+
+async function showRuns() {
+    const names = [...document.querySelectorAll("#runs input:checked")].map(b => b.value)
+    shown = await Promise.all(names.map(async name => {
+        const run = await (await fetch(`/data/${drive.name}.${name}.json`)).json()
+        measure(run)
+        return run
+    }))
+    const run = shown[0]
+    table("summary", run ? [
+        ...(run.state ? [["one line only", (100 * run.t.filter((_, i) => oneLine(run, i)).length / run.t.length).toFixed(1) + "%"]] : []),
+        [run.state ? "switched on" : "both lines ok", (100 * run.bad.filter(b => !b).length / run.bad.length).toFixed(1) + "%"],
+        ["problem spots", run.problems.length],
+        ["frames checked", run.t.length.toLocaleString()],
+    ] : [])
+    render()
+}
+
+async function openDrive(name) {
+    drive = drives.find(d => d.name === name)
+    marks = await (await fetch(`/data/${name}.marks.json`)).json()
+    video.src = `/data/${name}.mp4`
+    now = 0
+    $("runs").innerHTML = drive.runs.map((r, i) => `<label><input type="checkbox" value="${r}" ${i ? "" : "checked"}>${r}</label>`).join("")
+    listMarks()
+    await showRuns()
+}
+
+function onFrame(_, frame) {
+    now = frame.mediaTime
+    render()
+    video.requestVideoFrameCallback(onFrame)
+}
+video.requestVideoFrameCallback(onFrame)
+video.onloadedmetadata = render
+video.onplay = video.onpause = () => $("play").textContent = video.paused ? "Play" : "Pause"
+const toggle = () => video.paused ? video.play() : video.pause()
+$("play").onclick = $("stage").onclick = toggle
+$("drive").onchange = e => openDrive(e.target.value)
+$("runs").onchange = showRuns
+$("speed").onchange = e => video.playbackRate = video.defaultPlaybackRate = +e.target.value
+$("note").onkeydown = e => { if (e.key === "Enter") { addMark(e.target.value); e.target.value = ""; e.target.blur() } }
+for (const id of ["show-lines", "show-fill", "show-center", "show-steer"]) $(id).onchange = render
+for (const b of document.querySelectorAll("[data-step]")) b.onclick = () => step(+b.dataset.step)
+for (const b of document.querySelectorAll("[data-bad]")) b.onclick = () => jumpToProblem(+b.dataset.bad)
+$("overview").onpointerdown = $("overview").onpointermove = e => { if (e.buttons) seek(e.offsetX / $("overview").clientWidth * video.duration) }
+for (const id of ["steer", "offset", "conf"]) $(id).onpointerdown = e => seek(now - 15 + e.offsetX / $(id).clientWidth * 30)
+window.onresize = render
+document.onkeydown = e => {
+    if (e.target.matches("input[type=text]") || e.ctrlKey || e.metaKey || e.altKey) return
+    const speed = $("speed")
+    const actions = {
+        " ": toggle,
+        ArrowLeft: () => e.shiftKey ? seek(now - 5) : step(-1),
+        ArrowRight: () => e.shiftKey ? seek(now + 5) : step(1),
+        n: () => jumpToProblem(1),
+        p: () => jumpToProblem(-1),
+        m: () => { video.pause(); $("note").focus() },
+        l: () => { hidden = !hidden; render() },
+        "[": () => { speed.selectedIndex = Math.max(0, speed.selectedIndex - 1); speed.onchange({ target: speed }) },
+        "]": () => { speed.selectedIndex = Math.min(speed.length - 1, speed.selectedIndex + 1); speed.onchange({ target: speed }) },
+    }
+    if (!actions[e.key]) return
+    e.preventDefault()
+    document.activeElement.blur()
+    actions[e.key]()
+}
+
+drives = await (await fetch("/drives")).json()
+$("drive").replaceChildren(...drives.map(d => new Option(d.name, d.name)))
+await openDrive(drives[0].name)
+</script>
+</html>
