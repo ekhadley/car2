@@ -18,7 +18,7 @@ import math
 from steer import most_angle
 from wheel import Wheel
 
-MAX_PUSH = 2.0           # Nm. The ESP has the same limit
+MAX_PUSH = 3.0           # Nm. The ESP has the same limit
 LANE_SPEEDS = (8, 31)    # m/s, 29 to 112 km/h: where it follows the lane. Claude's guess. Below that, turns are too tight for it
 GIVE_WAY = (1.0, 2.5)    # Nm from the driver's hands where its push begins to fade, and where it is gone. Claude's guess. Ethan usually steers with 0.7, and 2.5 was tried while parked
 RETURN = 1.0             # seconds in which the push comes back after the driver lets go

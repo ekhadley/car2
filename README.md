@@ -15,7 +15,9 @@ On Gale, in `~/wgmn/car`: `.venv/bin/python drive.py`, then open http://localhos
 
 - **Modes:** Off (relays off), Pass through, and Follow lane. The cruise control main switch also starts and ends lane following. Two test modes hold an angle or push with a fixed torque, also while parked.
 - **What it does when you steer or brake** can be switched on the page, because it isn't decided yet: give way and come back, or stop; go on, or wait.
-- **When the lines are bad**, the page shows the points that the network gave in red, says what is wrong (missing, ragged, jumped, or not fitting the other line), and draws the line that it assumes dashed. While steering, it beeps after 1 second without both lines. When it loses the lane, the push fades over 0.7 seconds instead of ending at once, so that the wheel doesn't spring back in a curve. That also means it steers without seeing the lane for up to 1.7 seconds.
+- **What looks at the road** can be chosen on the page: openpilot's driving model (`comma.py`, the default) or our lane network. The model says how hard the car should be turning, and `steer.py` makes a wheel angle of it. It decides itself where in the lane it drives.
+- **When openpilot's model is unsure of both lines**, it keeps steering, beeps after 1 second, and gives up after 4.
+- **When our network's lines are bad**, the page shows the points that the network gave in red, says what is wrong (missing, ragged, jumped, or not fitting the other line), and draws the line that it assumes dashed. While steering, it beeps after 1 second without both lines. When it loses the lane, the push fades over 0.7 seconds instead of ending at once, so that the wheel doesn't spring back in a curve. That also means it steers without seeing the lane for up to 1.7 seconds.
 - **In pass-through it still shows the angle that it would steer to**, next to the real one. That compares it with the driver without letting it steer.
 - **At the desk:** `python drive.py --test drive_2026-12-25_09-47-08 --at 440` plays a recorded drive, with a pretend car and ESP. "Source" on the page switches between the recorded drives and the real camera and car, and the bar under the picture pauses and moves the recording. The menu lists the drives in `data/` that have a `DRIVE.aim.json`, which `drive.py` writes with each recording. For any other drive, `calibrate.py --old` writes it.
 - **After the camera was moved:** record a few minutes of straight road, then `python calibrate.py data/DRIVE.mkv --start S --end S`. In the drive of 2026-12-25 the camera pointed 14 pixels to the side, and the wanted angle was wrong by 2 to 3 degrees until that was corrected.
@@ -24,6 +26,7 @@ On Gale, in `~/wgmn/car`: `.venv/bin/python drive.py`, then open http://localhos
 | File | Job |
 |---|---|
 | `drive.py`, `dashboard.html` | the program and its page |
+| `comma.py` | openpilot's driving model: looks at the road and says how to steer |
 | `pilot.py` | decides when it steers and when it stops |
 | `wheel.py` | turns a wanted angle into a push |
 | `car.py`, `can_adapter.py` | read the car's messages |
@@ -42,14 +45,16 @@ On Gale, in `~/wgmn/car`: `.venv/bin/python drive.py`, then open http://localhos
 | Detect | `python lanes.py data/DRIVE.mkv` | `DRIVE.res18.json`, raw points of the two lines. About 100 frames/s on Tav |
 | Clean | `python track.py data/DRIVE.res18.json` | `DRIVE.res18-clean.json`, a trusted lane or "off" for each frame |
 | Steer | `python steer.py data/DRIVE.res18-clean.json` | adds the wheel angle to that file. Rerun it after every `track.py` |
-| Try openpilot | `python comma.py data/DRIVE.mkv` | `DRIVE.comma.npz`: the lanes, path, steering and speed from openpilot 1.0's driving model. `drive.py` doesn't use it |
+| openpilot | `python comma.py data/DRIVE.mkv` | `DRIVE.comma.npz`: the lanes, path, steering and speed from openpilot 1.0's driving model. |
+| Simulate | `python simulate.py data/DRIVE.mkv START END` | `figures/simulated_*.mp4`: both systems steer a simulated car through that part of the drive, side by side |
 | Watch | `job start car-viewer -- .venv/bin/python viewer.py` | http://tav:7440, and `/label` for labeling |
 
 Use the python in `.venv`. The docstring at the top of each script describes its method and its output.
 
+- **openpilot's model:** the small one of openpilot 1.0 (MIT license), in `models/openpilot_1.0_small.onnx`. `comma.py` says where to get it.
 - **Detector:** Ultra-Fast-Lane-Detection v2 with TuSimple weights, in `models/`, from [PINTO_model_zoo entry 324](https://github.com/PINTO0309/PINTO_model_zoo/tree/main/324_Ultra-Fast-Lane-Detection-v2) (its `download.sh`). It sees a crop of the frame (`VIEW` in `lanes.py`) that matches its training videos. With the full frame, the left line is badly wrong.
-- **Cleanup:** fits a smooth line to each side, then checks lane width, parallel lines and sudden jumps. It can follow one line for up to 4 seconds, or 2 when both are clear but disagree, and keeps the last lane for up to 1 second when it sees neither. Those limits come from hiding lines in the four drives, see the comments in `track.py`. It only uses the past, so it can run live.
-- **Steering:** pure pursuit, aiming 1.5 seconds ahead, limited to 1 m/s² of sideways acceleration (6 degrees at the wheel at 55 mph), 15 degrees and 20 degrees per second. All are Claude's guesses, not tuned on a car.
+- **Cleanup:** fits a smooth line to each side, then checks lane width, parallel lines and sudden jumps. It can follow one line for up to 2 seconds, and keeps the last lane for up to 0.3 seconds when it sees neither. Those limits come from hiding lines in the four drives, see the comments in `track.py`. It only uses the past, so it can run live.
+- **Steering:** pure pursuit, aiming 1.5 seconds ahead, limited to 1.5 m/s² of sideways acceleration (9 degrees at the wheel at 55 mph), 15 degrees and 20 degrees per second. The 1.5 is Ethan's choice and the rest are Claude's guesses, not tuned on a car. The sideways limit also holds for openpilot's model.
 
 Git holds the code, the labels with their pictures, and the viewer's marks. Drive videos, detections, models and figures are not in it: the first drive's video exists only on Tav (`data/`) and Gale (`~/lanecam/`).
 

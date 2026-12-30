@@ -197,7 +197,7 @@ function drawSteering(g, run, i) {
     g.stroke()
     g.lineWidth = 3
     g.strokeStyle = "#fff"
-    g.beginPath(); g.arc(...run.aim[i], 9, 0, 7); g.stroke()
+    if (run.aim[i]) { g.beginPath(); g.arc(...run.aim[i], 9, 0, 7); g.stroke() }
 }
 
 function drawOverview() {

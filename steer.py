@@ -22,7 +22,7 @@ STEERING_RATIO = 18.5  # degrees at the steering wheel per degree at the front w
 UNDERSTEER = 0.0014    # s^2/m, extra front wheel angle needed at speed. Same fit, but uncertain: only 32 s of it were above 80 km/h
 USUAL_OFFSET = 0.30    # meters right of the lane center where the camera sat on the first drive. It aims to stay there, since it is
                        # not known how much of this is the camera sitting off the middle of the car and how much is driving habit
-MAX_LATERAL = 1.0      # m/s^2 of sideways acceleration, which is 6 degrees at the wheel at 55 mph. Claude's guess, about a tenth of what the tires can do on a dry road
+MAX_LATERAL = 1.5      # m/s^2 of sideways acceleration, which is 9 degrees at the wheel at 55 mph. Ethan's choice. In the recorded drives he needed more than this about 0.5% of the time, and more than 1.0 about 2%. The tires can do about 8 on a dry road
 MAX_ANGLE = 15         # degrees at the steering wheel, at any speed
 MAX_RATE = 20          # degrees per second
 SMOOTH_TIME = 0.2      # seconds, evens out jitter

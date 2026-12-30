@@ -23,6 +23,7 @@ main { height: 100%; padding: 10px; display: grid; gap: 10px; grid-template: aut
 #play { width: 84px; }
 select { width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 10px; font: inherit; }
 #source-note { margin-top: 8px; }
+#model-title { margin-top: 14px; }
 #stage { position: relative; min-height: 0; background: #000; border-radius: 10px; overflow: hidden; }
 #stage img, #stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 #charts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
@@ -75,20 +76,20 @@ summary { color: var(--dim); font-size: 13px; cursor: pointer; }
         <div id="charts">
             <div class="panel"><h2>Wheel angle, left is up: <span style="color:var(--wanted)">wanted</span>, <span style="color:var(--actual)">real</span></h2><canvas id="angles"></canvas></div>
             <div class="panel"><h2>Push in Nm, left is up: <span style="color:var(--ours)">ours</span>, <span style="color:var(--hands)">your hands</span></h2><canvas id="pushes"></canvas></div>
-            <div class="panel"><h2>Place in the lane in m, left is up. The line is where it aims</h2><canvas id="places"></canvas></div>
+            <div class="panel"><h2>Place in the lane in m, left is up. The line is <span id="place-line"></span></h2><canvas id="places"></canvas></div>
         </div>
     </div>
     <div id="side">
-        <div class="panel"><h2>Source</h2><select id="source"></select><div class="key" id="source-note"></div></div>
+        <div class="panel"><h2>Source</h2><select id="source"></select><div class="key" id="source-note"></div><h2 id="model-title">What looks at the road</h2><select id="model"><option value="openpilot">openpilot's driving model</option><option value="ours">Our lane network</option></select></div>
         <div class="panel" id="controls">
             <div id="modes"><button data-mode="off">Off</button><button data-mode="pass">Pass through</button><button data-mode="lane">Follow lane</button></div>
             <div class="row"><span>When you steer</span><button data-hands="fade">it gives way</button><button data-hands="stop">it stops</button></div>
             <div class="row"><span>When you brake</span><button data-brake="keep">it goes on</button><button data-brake="pause">it waits</button></div>
-            <div class="row"><span>Aim in the lane <b id="offset-text"></b></span><input type="range" id="offset" min="-0.9" max="0.9" step="0.05"></div>
+            <div class="row" id="aim"><span>Aim in the lane <b id="offset-text"></b></span><input type="range" id="offset" min="-0.9" max="0.9" step="0.05"></div>
         </div>
         <details class="panel" id="tests"><summary>Tests: these move the wheel, also while parked</summary>
             <div class="row"><span>Hold an angle, + is left</span><input type="number" id="angle" value="10" min="-15" max="15" step="1"><button data-test="angle">Hold</button></div>
-            <div class="row"><span>Push in Nm, + is left</span><input type="number" id="push" value="1" min="-2" max="2" step="0.1"><button data-test="push">Push</button></div>
+            <div class="row"><span>Push in Nm, + is left</span><input type="number" id="push" value="1" min="-3" max="3" step="0.1"><button data-test="push">Push</button></div>
             <div class="row"><span>Break the ESP on purpose</span><button data-break="crash">Crash</button><button data-break="hang">Hang</button></div>
         </details>
         <div class="panel"><h2>Is everything working</h2><dl id="health"></dl></div>
@@ -102,7 +103,7 @@ const css = name => getComputedStyle(document.documentElement).getPropertyValue(
 const COLOR = Object.fromEntries(["line", "dim", "good", "wait", "driver", "bad", "wanted", "actual", "ours", "hands"].map(n => [n, css("--" + n)]))
 const STATES = { off: ["Off", "dim"], switching: ["Switching on", "wait"], pass: ["Pass-through", "actual"], steering: ["Steering", "good"], driver: ["You steer", "driver"], waiting: ["Waiting", "wait"] }
 const SECONDS = 30
-let now = {}, history = [], source = null, dragging = false, wantedPlace = null
+let now = {}, model = "", history = [], source = null, dragging = false, wantedPlace = null
 
 const post = (path, body) => fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
 const set = body => post("/set", body)
@@ -119,6 +120,10 @@ $("source").onchange = async e => {
     const reply = await post("/source", { test: e.target.value })
     if (reply.ok) $("state").textContent = "Starting"
     else $("source").value = source.test
+}
+$("model").onchange = async e => {
+    e.target.blur()
+    await post("/model", { model: e.target.value })
 }
 $("play").onclick = () => post("/video", { paused: !source.paused })
 for (const b of document.querySelectorAll("[data-skip]")) b.onclick = () => goTo(source.position + +b.dataset.skip)
@@ -214,7 +219,12 @@ function drawLane() {
     g.save()
     g.translate(...now.shift)
     const points = side => seen[side].map((x, i) => [x, now.rows[i]]).filter(p => p[0] >= 0), left = points("left"), right = points("right")
-    if (left.length && right.length) {
+    if (seen.path && seen.steer !== null) {   // where openpilot's model would drive
+        g.fillStyle = now.state === "steering" ? "rgba(89,209,140,.45)" : "rgba(88,183,255,.45)"
+        g.beginPath()
+        seen.path[0].concat(seen.path[1].toReversed()).forEach(p => g.lineTo(...p))
+        g.fill()
+    } else if (!seen.path && left.length && right.length) {
         g.fillStyle = now.state === "steering" ? "rgba(89,209,140,.30)" : "rgba(88,183,255,.38)"
         g.beginPath()
         left.concat(right.toReversed()).forEach(p => g.lineTo(...p))
@@ -231,7 +241,7 @@ function drawLane() {
         line.forEach(p => g.lineTo(...p))
         g.stroke()
         g.setLineDash([])
-        if (!problem && seen.lane) continue
+        if (!problem && seen.steer !== null) continue
         g.fillStyle = problem ? COLOR.bad : COLOR.driver   // what the network itself said
         seen.raw[side].forEach((x, i) => { if (x >= 0) { g.beginPath(); g.arc(x, now.rows[i], 6, 0, 7); g.fill() } })
         if (!problem) continue
@@ -278,6 +288,7 @@ function gauge(g) {
 
 function laneText(p) {
     const bad = ["left", "right"].filter(side => p.problems[side])
+    if (p.model === "openpilot") return p.reason || ["sure of both lines", `sure of the ${bad[0] === "left" ? "right" : "left"} line only`, "unsure of both, goes on"][bad.length]
     if (!p.lane) return bad.length === 2 && p.problems.left === p.problems.right ? { "doesn't fit": "lines don't fit together", missing: "no lines", ragged: "both lines ragged", jumped: "both lines jumped" }[p.problems.left] : bad.map(side => `${side} ${p.problems[side]}`).join(", ") || "looking for it"
     return { 0: "both lines", 1: `${bad[0] === "left" ? "right" : "left"} line only`, 2: "keeping the last one" }[bad.length]
 }
@@ -288,7 +299,8 @@ function health() {
     if (now.parts.includes("camera")) {
         const late = now.time - (p.t ?? 0)
         add("Camera", p.number ? late > 1 ? `nothing for ${late.toFixed(0)} s` : `${number(p.rate, 0)} pictures/s, ${number(p.delay * 1000, 0)} ms late` : "no picture yet", !p.number || late > 0.4 ? "bad" : p.delay > 0.2 ? "wait" : "")
-        if (p.number) add("Lane", laneText(p), !p.lane ? "bad" : p.problems.left || p.problems.right ? "wait" : "")
+        if (p.number) add("Lane", laneText(p), p.steer === null ? "bad" : p.problems.left || p.problems.right ? "wait" : "")
+        if (p.aim_error) add("Camera's aim", `off by ${p.aim_error.map(Math.abs).join(" and ")} px`, Math.max(...p.aim_error.map(Math.abs)) > 15 ? "wait" : "")
         add("Brightness", number(p.brightness, 0) + (p.brightness < 45 ? ", very dark: exposure stuck?" : ""), p.brightness < 45 ? "wait" : "")
     }
     if (now.parts.includes("car")) {
@@ -317,6 +329,10 @@ function show() {
     $("blinker").textContent = { left: "◀", right: "▶" }[now.blinker] ?? "–"
     $("recording").textContent = source.test ? "–" : now.name ? "yes" : "no"
     $("recording").className = now.name || source.test ? "" : "bad"
+    $("model").value = model
+    $("model").disabled = now.mode === "lane"
+    $("aim").hidden = model === "openpilot"   // the model decides itself where in the lane it drives
+    $("place-line").textContent = model === "openpilot" ? "the middle of the lane" : "where it aims"
     $("source").disabled = !source.test && !now.error && ["lane", "angle", "push"].includes(now.mode)
     $("controls").hidden = $("tests").hidden = !now.parts.includes("esp")
     $("stage").style.visibility = now.parts.includes("camera") ? "" : "hidden"
@@ -347,10 +363,11 @@ async function followState() {
         const next = await (await fetch("/state")).json()
         showError(next.error)
         showSource(next.source)
+        model = next.model
         if (next.time && next.time !== now.time) {
             now = next
             const seen = now.picture
-            history.push({ time: now.time, angle: now.angle, shownTarget: now.state === "steering" ? now.target : now.wanted, push: now.push, hands: now.hands, place: seen?.offset === null || seen?.offset === undefined ? null : now.settings.offset - seen.offset })
+            history.push({ time: now.time, angle: now.angle, shownTarget: now.state === "steering" ? now.target : now.wanted, push: now.push, hands: now.hands, place: seen?.offset === null || seen?.offset === undefined ? null : (seen.model === "openpilot" ? 0 : now.settings.offset) - seen.offset })
             history = history.filter(s => now.time - s.time < SECONDS)
             show()
         } else if (next.error) {

@@ -35,9 +35,8 @@ WIDTH_STEP = 0.12      # a lane may differ by this share from the recent width
 MAX_HORIZON_ERROR = 14 # pixels: where the two lines meet, compared to HORIZON. This is the check that they are parallel
 JUMP = 0.15            # meters a line may move from one frame to the next
 JUMP_SPEED = 0.6       # plus this many meters per second since the line was last trusted
-MAX_ONE_LINE = 4.0     # seconds on one line before switching off. With one line hidden for 10 s, the lane was still within 0.16 m 95% of the time. Exits and side roads are the risk
-MAX_DISAGREE = 2.0     # the same, but counting only the time in which both lines were clear and did not fit together. At a side road one of them leads away, and it is not known which
-MAX_GAP = 1.0          # seconds without a trusted frame before switching off. In 1 s the lane moved less than 0.23 m 95% of the time
+MAX_ONE_LINE = 2.0     # seconds on one line before switching off. Exits and side roads are the risk
+MAX_GAP = 0.3          # seconds without a trusted frame before switching off. With 1.0 and 4 seconds on one line, a simulated car drifted up to 1.7 m from Ethan's track in a curve before it gave up, and 0.4 m with these
 REACQUIRE = 0.5        # seconds both lines must be good before switching on
 SHOW_BAD = 0.5         # a line is shown as bad when it mostly was during this many seconds
 SHOW_GOOD = 1.5        # and as good again when it nearly always was during this many. Together they show 4 to 16 changes a minute instead of 100 to 340
@@ -116,8 +115,7 @@ class Tracker:
         self.lane = None          # smoothed (left, right) while on
         self.width = LANE_WIDTH   # recent lane width
         self.problems = {"left": Steady(), "right": Steady()}   # what is wrong with each line, "" for nothing
-        self.last_good = self.last_both = self.good_since = self.candidate = self.before = None
-        self.disagreed = 0.0
+        self.last_good = self.last_both = self.good_since = self.candidate = None
 
     def switch_off(self, why):
         self.lane = self.good_since = self.candidate = None
@@ -125,7 +123,6 @@ class Tracker:
 
     def update(self, t, rows, left_xs, right_xs):
         """Returns (state, reason). The trusted lines are in self.lane, or None when off."""
-        self.dt, self.before = 0.0 if self.before is None else min(t - self.before, 0.2), t
         lines = {"left": fit_line(rows, left_xs), "right": fit_line(rows, right_xs)}
         problems = {side: "" if line is not None else "ragged" if enough(rows, xs) else "missing" for (side, line), xs in zip(lines.items(), (left_xs, right_xs))}
         state, reason = self.decide(t, lines, problems)
@@ -158,7 +155,7 @@ class Tracker:
             self.good_since = t if self.good_since is None else self.good_since
             if t - self.good_since < REACQUIRE:
                 return "off", "waiting for steady lines"
-            self.lane, self.last_good, self.last_both, self.disagreed = (left, right), t, t, 0.0
+            self.lane, self.last_good, self.last_both = (left, right), t, t
             return "both", ""
 
         allowed = JUMP + JUMP_SPEED * (t - self.last_good)
@@ -167,7 +164,7 @@ class Tracker:
         if not pair_problem and left_ok and right_ok:
             state, new = "both", (left, right)
             self.width += 0.02 * (width - self.width)
-            self.last_both, self.disagreed = t, 0.0
+            self.last_both = t
         elif left_ok or right_ok:
             if left_ok and right_ok:  # the pair is implausible but neither line jumped: keep the one that moved less
                 left_ok = moved(left, self.lane[0]) <= moved(right, self.lane[1])
@@ -180,10 +177,6 @@ class Tracker:
             for side, ok in (("left", left_ok), ("right", right_ok)):
                 if not ok:
                     problems[side] = problems[side] or ("doesn't fit" if left is not None and right is not None and pair_problem else "jumped")
-            if left is not None and right is not None:
-                self.disagreed += self.dt
-            if self.disagreed > MAX_DISAGREE:
-                return self.switch_off("the lines disagree")
             if t - self.last_both > MAX_ONE_LINE:
                 return self.switch_off("one line for too long")
             if state == "hold" and t - self.last_good > MAX_GAP:

@@ -60,13 +60,13 @@ def test_a_push_does_not_switch_the_relays_on():
 
 def test_push_is_limited_in_size_and_speed():
     esp, t = passing()
-    t, seen = run(esp, t, 1500, push=2.0)
-    assert abs(seen[-1][1] - 2.0) < 1e-3
+    t, seen = run(esp, t, 1500, push=3.0)
+    assert abs(seen[-1][1] - 3.0) < 1e-3
     assert max(b[1] - a[1] for a, b in zip(seen, seen[1:])) < 0.0041
     t, seen = run(esp, t, 1500, push=50.0)
-    assert max(s[1] for s in seen) <= 2.0
-    t, seen = run(esp, t, 1500, push=-2.0)
-    assert abs(seen[-1][1] + 2.0) < 1e-3
+    assert max(s[1] for s in seen) <= 3.0
+    t, seen = run(esp, t, 1500, push=-3.0)
+    assert abs(seen[-1][1] + 3.0) < 1e-3
     assert max(abs(b[1] - a[1]) for a, b in zip(seen, seen[1:])) < 0.0101
 
 
@@ -126,8 +126,8 @@ def test_outputs_stay_in_range_with_any_input():
     rng = random.Random(1)
     for i in range(50000):
         red = rng.randint(0, 3300)
-        core = esp.step((t + i) * 1000, red, max(0, min(3300, 3434 - red + rng.randint(-400, 400))), on(rng.uniform(-3, 3)) if rng.random() < 0.05 else None)
-        assert 0 <= core.black <= 255 and 0 <= core.white <= 255 and abs(core.push) <= 2.0
+        core = esp.step((t + i) * 1000, red, max(0, min(3300, 3434 - red + rng.randint(-400, 400))), on(rng.uniform(-5, 5)) if rng.random() < 0.05 else None)
+        assert 0 <= core.black <= 255 and 0 <= core.white <= 255 and abs(core.push) <= 3.0
         if core.mode == FAULT:
             esp.step((t + i) * 1000, *REST, SWITCH_OFF)
             esp.step((t + i) * 1000, *REST, START)

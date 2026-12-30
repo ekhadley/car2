@@ -34,8 +34,8 @@ def column(name, sign=1):
 
 speed = [steer.SPEED if v is None else v for v in column("speed")]
 run = {
-    "run": "live", "model": "res18", "view": lanes.VIEW, "rows": ROWS.tolist(), "shift": pictures[0]["shift"], "t": [round(p["t"] - start, 3) for p in pictures],
-    **{key: [p[key] for p in pictures] for key in ("brightness", "left_conf", "right_conf", "left", "right", "state", "reason", "lane", "offset", "heading", "curvature", "steer", "aim", "ahead")},
+    "run": "live", "model": pictures[0]["model"], "view": lanes.VIEW, "rows": ROWS.tolist(), "shift": pictures[0]["shift"], "t": [round(p["t"] - start, 3) for p in pictures],
+    **{key: [p[key] for p in pictures] for key in ("brightness", "left_conf", "right_conf", "left", "right", "state", "reason", "lane", "offset", "heading", "curvature", "steer", "aim", "ahead", "path")},
     "wheel": column("angle", -1), "push": column("push", -1), "hands": column("hands", -1), "speed": speed, "doing": [row["state"] for row in rows],
     "steering": {"max": steer.MAX_ANGLE, "horizon": track.HORIZON, "focal": track.FOCAL, "height": track.HEIGHT, "distance": [round(steer.look_ahead(v), 1) for v in speed], "degrees_per_curvature": [round(float(steer.wheel_angle(1, v))) for v in speed]},
 }

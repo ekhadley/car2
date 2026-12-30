@@ -2,10 +2,12 @@
 
 Each test starts the whole program on a pretend car: parked, in the recorded drive of 2026-12-25 with its video, or standing still with that video. The replay_ tests let drive.py start the pretend car itself, as the dashboard does for a recorded drive.
 """
+import http.client
 import json
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
@@ -24,19 +26,26 @@ class Running:
         if kind == "replay":   # the options for the real car lead nowhere, so switching to it can't reach a real one
             self.car = None
             self.process = subprocess.Popen([sys.executable, "drive.py", "--no-record", "--quiet", "--port", str(port), "--only", "car,esp", "--esp", "/nowhere", "--can", "/nowhere", "--test", DRIVE, "--at", str(AT)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            self.until(lambda s: s.get("angle") is not None and not s["missing"] and s["picture"], 20)
+            self.started(lambda s: s.get("angle") is not None and not s["missing"] and s["picture"], 20)
             return
         driving = kind == "driving"
         self.car = FakeCar(CAN, AT - 1) if driving else FakeCar()   # the video started a second before the log
         command = [sys.executable, "drive.py", "--no-record", "--quiet", "--port", str(port), "--esp", self.car.esp_path, "--can", self.car.can_path]
         self.process = subprocess.Popen(command + (["--video", VIDEO, "--aim", AIM, "--at", str(AT)] if kind != "parked" else ["--only", "car,esp"]), stdout=subprocess.DEVNULL)
-        self.until(lambda s: s.get("angle") is not None and not s["missing"], 15)
+        self.started(lambda s: s.get("angle") is not None and not s["missing"], 15)
+
+    def started(self, wanted, seconds):
+        try:
+            self.until(wanted, seconds)
+        except AssertionError:
+            self.close()   # or it would keep its port, and the next run would talk to it
+            raise
 
     def state(self):
         try:
             return json.loads(urllib.request.urlopen(self.address + "/state", timeout=2).read())
-        except OSError:
-            return {}   # not up yet
+        except (OSError, http.client.HTTPException):
+            return {}   # not up yet, or just starting again
 
     def post(self, path, **what):
         urllib.request.urlopen(urllib.request.Request(self.address + path, json.dumps(what).encode(), {"Content-Type": "application/json"}))
@@ -87,8 +96,8 @@ def parked_push_direction(run):
 
 
 def parked_program_killed(run):
-    run.on("push", push=2.0)
-    run.until(lambda s: s["push"] == 2.0)
+    run.on("push", push=3.0)
+    run.until(lambda s: s["push"] == 3.0)
     run.process.kill()
     start = time.monotonic()
     while run.push() > 0:
@@ -99,8 +108,8 @@ def parked_program_killed(run):
 
 
 def parked_program_frozen(run):
-    run.on("push", push=2.0)
-    run.until(lambda s: s["push"] == 2.0)
+    run.on("push", push=3.0)
+    run.until(lambda s: s["push"] == 3.0)
     run.process.send_signal(19)
     time.sleep(0.6)
     assert run.push() == 0 and run.car.esp.core.relays
@@ -110,8 +119,8 @@ def parked_program_frozen(run):
 
 
 def parked_car_goes_silent(run):
-    run.on("push", push=2.0)
-    run.until(lambda s: s["push"] == 2.0)
+    run.on("push", push=3.0)
+    run.until(lambda s: s["push"] == 3.0)
     run.car.can_silent = True
     took = run.until(lambda s: s["mode"] == "pass" and s["push"] == 0)
     print(f"    the push was gone after {took:.2f} s")
@@ -154,16 +163,16 @@ def parked_sensor_wire_opens(run):
 
 def parked_garbled_answers(run):
     run.car.garble = 0.05
-    run.on("push", push=2.0)
-    run.until(lambda s: s["push"] == 2.0)
-    low = 2.0
+    run.on("push", push=3.0)
+    run.until(lambda s: s["push"] == 3.0)
+    low = 3.0
     end = time.monotonic() + 5
     while time.monotonic() < end:
         low = min(low, run.push())
         time.sleep(0.002)
     state = run.state()
     print(f"    {state['garbled']} answers garbled, the push never fell below {low:.2f} Nm")
-    assert low > 1.99 and state["garbled"] > 3
+    assert low > 2.99 and state["garbled"] > 3
 
 
 def parked_holding_the_wheel(run):
@@ -201,6 +210,23 @@ def driving_follows_the_lane(run):
     errors.sort()
     print(f"    wanted {min(wanted):+.1f} to {max(wanted):+.1f} degrees, the wheel was within {errors[len(errors) // 2]:.2f} of it half of the time and {errors[int(len(errors) * 0.95)]:.2f} 95% of it, lane {s['picture']['rate']} times/s and {1000 * s['picture']['delay']:.0f} ms late")
     assert len(errors) > 150 and errors[int(len(errors) * 0.95)] < 2
+
+
+def driving_switches_to_our_network(run):
+    run.on("lane", hands="fade", brake="keep")
+    run.until(lambda s: s["state"] == "steering" and s["picture"]["model"] == "openpilot", 10)
+    try:
+        run.post("/model", model="ours")
+        raise AssertionError("it switched while following the lane")
+    except urllib.error.HTTPError as error:
+        assert error.code == 409
+    run.set(mode="pass")
+    run.until(lambda s: s["state"] == "pass")
+    run.post("/model", model="ours")
+    run.until(lambda s: s["picture"]["model"] == "ours")
+    run.on("lane")
+    took = run.until(lambda s: s["state"] == "steering" and s["picture"]["state"] == "both", 10)
+    print(f"    our network steered after {took:.1f} s, {run.state()['picture']['rate']} times/s")
 
 
 def driving_pauses(run):

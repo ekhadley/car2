@@ -513,13 +513,13 @@ The first table is for the earlier programs, and the second for `drive.py`. All 
 
 | Value, new programs | Where | Source | What it costs |
 |---|---|---|---|
-| At most 2 Nm of added push | `core.c`, `pilot.py` | As above | As above |
-| Push grows by at most 4 Nm/s and shrinks by 10 | `core.c` | Claude's guess. It softens jumps, also from a wrong program | Reaching 2 Nm takes 0.5 s, and a wrong push takes up to 0.2 s to go away |
+| At most 3 Nm of added push | `core.c`, `pilot.py` | Ethan's choice, so that it can hold 1.5 m/s² of sideways acceleration at 55 mph. By the fit in `wheel.py` that takes about 2.8 Nm. Only up to 2 Nm was tried in the car | A wrong push is up to 50% stronger than in the parked tests |
+| Push grows by at most 4 Nm/s and shrinks by 10 | `core.c` | Claude's guess. It softens jumps, also from a wrong program | Reaching 3 Nm takes 0.75 s, and a wrong push takes up to 0.3 s to go away |
 | Push fades after 100 ms without a command | `core.c` | Claude's choice. Commands come every 20 ms | A laptop hiccup that is longer than that is felt as a short dip |
 | Gives way to the driver between 1.0 and 2.5 Nm, and comes back within 1 s | `GIVE_WAY`, `RETURN` in `pilot.py` | Claude's guess. Ethan's usual torque while driving is 0.7 Nm, and over 1.2 to 1.4 in a tenth of the time (measured) | A driver who holds the wheel firmly weakens the steering |
 | Follows the lane from 29 to 112 km/h | `LANE_SPEEDS` in `pilot.py` | Claude's guess | Nothing below that |
 | Waits while a blinker is on, out of D, or without a lane | `pilot.py` | Claude's choice | It comes back by itself, with a sound |
-| At most 15 degrees, and 1 m/s² of sideways acceleration | `steer.py` | Claude's guess | Tighter curves are left to the driver |
+| At most 15 degrees, and 1.5 m/s² of sideways acceleration | `steer.py` | 15 is Claude's guess, 1.5 is Ethan's choice. In the recorded drives he used more than 1.5 about 0.5% of the time | Tighter curves are left to the driver |
 | The lane may be 0.4 s old | `MOST_LANE_AGE` in `drive.py` | Claude's guess. Usual is about 0.1 s | A frozen camera is noticed that much later. In the tests the push was gone after about 0.5 s |
 | Relays switch on only with less than 1 Nm from the hands | `CALM` in `pilot.py` | Claude's choice, since switching was only tried hands off. Switching off has no such check | Let go of the wheel for a moment to switch on |
 

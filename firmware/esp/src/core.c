@@ -12,7 +12,7 @@
 #define NM_AT_MIDDLE 0.21f       // what the computer reports at those levels
 #define NM_PER_STEP 0.098f       // one level up on black and one down on white
 // Limits. Claude's choices, see "Limits in the programs" in notes/power_steering_computer.md
-#define MAX_PUSH 2.0f            // Nm
+#define MAX_PUSH 3.0f            // Nm
 #define GROW 4.0f                // Nm per second, away from zero
 #define SHRINK 10.0f             // Nm per second, toward zero
 #define PUSH_TIMEOUT 100000   // microseconds without an "on" until the push goes away

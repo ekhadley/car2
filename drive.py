@@ -1,4 +1,4 @@
-"""Lane keeping, live: camera, lane, wheel angle, push, and the dashboard. Run on Gale: python drive.py, then open http://localhost:7441
+"""Lane keeping, live: camera, openpilot's driving model, wheel angle, push, and the dashboard. Run on Gale: python drive.py, then open http://localhost:7441
 
 THIS CAN MOVE THE STEERING WHEEL, but only after it was switched on: on the dashboard, or with the cruise control main switch. Switching cruise on starts lane keeping, switching it off ends it.
 It only listens on the car's bus.
@@ -10,10 +10,10 @@ It only listens on the car's bus.
 
 The dashboard can switch between the last one and the real car. That switches the relays off and starts this program again.
 
-Everything is in this one process on purpose: when any of it stops, the ESP gets no more commands, and drops the push by itself within 0.3 s. The driver's push still passes through.
+Everything is in this one process on purpose: when any of it stops, the ESP gets no more commands, and drops the push by itself within 0.4 s. The driver's push still passes through.
 An error in any part ends the push and stays on the dashboard until "Start again" is pressed. Ctrl+C switches the relays off and ends it.
 
-Threads: the main one reads the car and the ESP and decides, 50 times a second (pilot.py). One reads the camera, one finds the lane, and the dashboard has its own.
+Threads: the main one reads the car and the ESP and decides, 50 times a second (pilot.py). One reads the camera, one looks at the road, and the dashboard has its own.
 
 It writes to data/:
     drive_DATE.mkv             the camera's own pictures
@@ -39,6 +39,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+import comma
 import lanes
 import recordings
 import steer
@@ -52,7 +53,7 @@ HERE = Path(__file__).parent
 DATA = HERE / "data"
 PORT = 7441
 PERIOD = 0.02
-UNCLEAR = 1.0         # seconds without both lines after which it warns while steering, before it has to stop
+UNCLEAR = 1.0         # seconds after which it warns while steering: with our network without both lines, with openpilot's model unsure of both. Later it has to stop
 MOST_LANE_AGE = 0.4   # seconds since the camera took the picture that the wanted angle comes from. Usual is about 0.1
 ROWS = np.array([round(lanes.VIEW[1] + a * lanes.VIEW[3]) for a in lanes.ROW_ANCHORS[::2]], float)
 SOUNDS = {"steering": (660, 880), "unclear": (550, 550), "stopped": (660, 440), "error": (330, 330, 330)}
@@ -61,7 +62,8 @@ SOUNDS = {"steering": (660, 880), "unclear": (550, 550), "stopped": (660, 440), 
 class Shared:
     """What the threads tell each other. Each value is replaced as a whole, so that none is ever half written."""
     picture = (0, 0.0, b"", 0)   # number, when it arrived, jpeg, number of the first picture since the recorded drive was last moved to another place
-    seen = {}                 # what the lane thread found in its last picture
+    model = "openpilot"       # which one looks at the road, or "ours"
+    seen = {}                 # what it found in its last picture
     state = {}                # what the main thread shows on the dashboard
     speed = steer.SPEED       # m/s
     error = ""
@@ -167,30 +169,50 @@ def stop_camera():
         shared.camera.wait(5)
 
 
-def find_lanes(shift, log):
-    detect = lanes.load_for_laptop()
-    tracker, controller, last_cut = track.Tracker(), steer.Controller(), 0
+class Ours:
+    """The lane network with track.py and steer.py. look() gives what it found in one picture, for the log and the dashboard. Right is positive, and x and rows are for the moved picture."""
+    name = "ours"
+
+    def __init__(self, detect, shift, rows):
+        self.detect, self.shift, self.rows = detect, shift, rows
+        self.tracker, self.controller = track.Tracker(), steer.Controller()
+
+    def wants(self, t):
+        return True
+
+    def look(self, t, frame, speed):
+        found = self.detect(lanes.move(frame, self.shift))
+        state, reason = self.tracker.update(t, self.rows, *(found[side][0][::2] for side in ("left", "right")))
+        self.controller.offset = shared.offset
+        steering = self.controller.update(t, self.tracker.lane, speed)   # tracker.lane bridges single bad pictures
+        return {
+            "state": state, "reason": reason, "left_conf": round(found["left"][1], 3), "right_conf": round(found["right"][1], 3),
+            **track.describe(self.tracker.lane, self.rows),
+            "raw": {side: [-1 if np.isnan(x) else round(float(x)) for x in found[side][0][::2]] for side in ("left", "right")}, "path": None,
+            "problems": {side: steady.value for side, steady in self.tracker.problems.items()}, "unclear": None if self.tracker.lane is None else round(t - self.tracker.last_both, 2),   # seconds without both lines
+            "steer": None if steering is None else round(steering[0], 2), "aim": None if steering is None else [round(float(v), 1) for v in steering[1]], "ahead": round(float(self.controller.center), 1),
+            "aim_error": None,
+        }
+
+
+def look_at_road(shift, log):
+    kinds, looker, last_cut = {"openpilot": (comma.Openpilot, comma.load_for_laptop()), "ours": (Ours, lanes.load_for_laptop())}, None, 0
     done, times = 0, collections.deque(maxlen=30)
     while True:
         with shared.news:
             shared.news.wait_for(lambda: shared.picture[0] > done)
             done, taken, jpeg, cut = shared.picture
-        if cut != last_cut:
-            tracker, controller, last_cut = track.Tracker(), steer.Controller(), cut
+        if looker is None or looker.name != shared.model or cut != last_cut:
+            (kind, network), last_cut = kinds[shared.model], cut
+            looker = kind(network, shift, ROWS)
+        if not looker.wants(taken):
+            continue
         frame = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
         assert frame is not None and frame.shape == (720, 1280, 3), "the camera sent a broken picture"
-        found = detect(lanes.move(frame, shift))
-        state, reason = tracker.update(taken, ROWS, *(found[side][0][::2] for side in ("left", "right")))
-        controller.offset = shared.offset
-        steering = controller.update(taken, tracker.lane, shared.speed)   # tracker.lane bridges single bad pictures
+        found = looker.look(taken, frame, shared.speed)
         times.append(time.time())
         seen = {
-            "number": done, "t": taken, "shift": shift, "state": state, "reason": reason, "brightness": round(float(frame[::8, ::8].mean()), 1),
-            "left_conf": round(found["left"][1], 3), "right_conf": round(found["right"][1], 3),
-            **track.describe(tracker.lane, ROWS),
-            "raw": {side: [-1 if np.isnan(x) else round(float(x)) for x in found[side][0][::2]] for side in ("left", "right")}, "problems": {side: steady.value for side, steady in tracker.problems.items()},
-            "unclear": None if tracker.lane is None else round(taken - tracker.last_both, 2),   # seconds without both lines
-            "steer": None if steering is None else round(steering[0], 2), "aim": None if steering is None else [round(float(v), 1) for v in steering[1]], "ahead": round(float(controller.center), 1),
+            "number": done, "t": taken, "model": looker.name, "shift": shift, "brightness": round(float(frame[::8, ::8].mean()), 1), **found,
             "delay": round(time.time() - taken, 3), "rate": round((len(times) - 1) / (times[-1] - times[0]), 1) if len(times) > 1 else 0,
         }
         if log:
@@ -221,7 +243,7 @@ class Dashboard(BaseHTTPRequestHandler):
             if path == "/":
                 self.reply((HERE / "dashboard.html").read_bytes(), "text/html; charset=utf-8")
             elif path == "/state":
-                self.reply(json.dumps(shared.state | {"error": shared.error, "source": source | shared.video | {"position": round(shared.position, 2)}}).encode(), "application/json")
+                self.reply(json.dumps(shared.state | {"error": shared.error, "model": shared.model, "source": source | shared.video | {"position": round(shared.position, 2)}}).encode(), "application/json")
             elif path == "/picture.jpg":   # the newest one after number `query`. It waits up to a second for it
                 with shared.news:
                     shared.news.wait_for(lambda: shared.picture[0] > int(query or 0), timeout=1)
@@ -244,6 +266,11 @@ class Dashboard(BaseHTTPRequestHandler):
                 return self.send_error(409, "it is steering")
             assert body["test"] in ["", *(drive["name"] for drive in source["drives"])]
             shared.again = [*other_options, "--test", body["test"]]
+        elif self.path == "/model":      # {"model": "openpilot" or "ours"}
+            if shared.state.get("mode") == "lane":
+                return self.send_error(409, "it is following the lane")
+            assert body["model"] in ("openpilot", "ours")
+            shared.model = body["model"]
         elif self.path == "/video":      # {"at": seconds} or {"paused": true or false}
             wish = {"at": shared.position, "paused": shared.video["paused"]} | body
             shared.position = wish["at"]
@@ -364,7 +391,7 @@ def control(args, parts, name):
                     last_state = pilot.state
                 if pilot.mode == "lane" and pilot.state == "steering" and (seen["unclear"] or 0) > UNCLEAR:
                     if now - warned > 5:
-                        say("the lines are unclear: " + ", ".join(f"{side} {problem}" for side, problem in seen["problems"].items() if problem))
+                        say("the lines are unclear: " + (", ".join(f"{side} {problem}" for side, problem in seen["problems"].items() if problem) or "both"))
                         play("unclear", args)
                     warned = now
 
@@ -407,6 +434,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(parents=[what], allow_abbrev=False)
     ap.add_argument("--only", default="camera,car,esp", help="which of camera, car and esp to use")
     ap.add_argument("--no-record", dest="record", action="store_false")
+    ap.add_argument("--model", default="openpilot", choices=["openpilot", "ours"], help="what looks at the road: openpilot's driving model (comma.py) or our lane network. The dashboard can switch too")
     ap.add_argument("--quiet", action="store_true", help="no sounds")
     ap.add_argument("--video", help="a recording in place of the camera alone. test_drive.py uses it")
     ap.add_argument("--esp", help="serial port of the ESP, found by itself otherwise")
@@ -422,6 +450,7 @@ if __name__ == "__main__":
     parts = args.only.split(",")
     assert set(parts) <= {"camera", "car", "esp"} and ("esp" not in parts or "car" in parts), "esp needs car"
     aim = json.loads(Path(args.aim).read_text())   # from calibrate.py
+    shared.model = args.model
     args.shift, shared.offset = aim["shift"], aim["offset"]
     name = time.strftime("%Y-%m-%d_%H-%M-%S")
     make_sounds()
@@ -433,7 +462,7 @@ if __name__ == "__main__":
             if args.record:
                 (DATA / f"drive_{name}.aim.json").write_text(Path(args.aim).read_text())   # for playing this drive later
             guarded(lambda: play_video(args.video) if args.video else watch_camera(command))
-            guarded(lambda: find_lanes(args.shift, lane_log))
+            guarded(lambda: look_at_road(args.shift, lane_log))
         control(args, parts, name)
     except KeyboardInterrupt:
         stop_camera()
