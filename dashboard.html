@@ -9,7 +9,8 @@
 body { margin: 0; height: 100vh; background: var(--bg); color: var(--text); font: 15px/1.4 system-ui, sans-serif; font-variant-numeric: tabular-nums; }
 main { height: 100%; padding: 10px; display: grid; gap: 10px; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 400px; }
 .panel { background: var(--panel); border-radius: 10px; padding: 10px 14px; }
-#banner { grid-column: 1 / -1; display: flex; align-items: center; gap: 22px; border-left: 14px solid var(--color, var(--dim)); }
+#top { grid-column: 1 / -1; min-width: 0; }
+#banner { display: flex; align-items: center; gap: 22px; border-left: 14px solid var(--color, var(--dim)); }
 #state { font-size: 40px; font-weight: 750; line-height: 1.1; color: var(--color, var(--dim)); white-space: nowrap; }
 #why { font-size: 22px; flex: 1; min-width: 0; }
 .big { text-align: center; }
@@ -37,16 +38,20 @@ dt { color: var(--dim); } dd { margin: 0; text-align: right; }
 #events { flex: 1; min-height: 90px; overflow: auto; font-size: 13px; }
 #events div { display: flex; gap: 10px; } #events time { color: var(--dim); }
 summary { color: var(--dim); font-size: 13px; cursor: pointer; }
-#error { grid-column: 1 / -1; border: 2px solid var(--bad); }
+#error { margin-top: 10px; border: 2px solid var(--bad); }
+#error b { display: block; margin-bottom: 8px; font-size: 18px; }
+#again { font-size: 18px; padding: 12px 24px; margin-top: 8px; }
 #error pre { margin: 0 0 8px; max-height: 30vh; overflow: auto; white-space: pre-wrap; font-size: 13px; }
 [hidden] { display: none !important; }
 @media (max-width: 1000px) {
     body { height: auto; } main { display: flex; flex-direction: column; height: auto; }
+    #top { display: contents; } #error { margin: 0; }
     #banner { flex-wrap: wrap; gap: 8px 18px; position: sticky; top: 0; z-index: 1; } #state { font-size: 30px; } #why { font-size: 17px; flex-basis: 100%; order: 9; } #why:empty { display: none; }
     #stage { aspect-ratio: 16 / 9; } #left { display: contents; } #charts { grid-template-columns: 1fr; order: 3; } #right { overflow: visible; }
 }
 </style>
 <main>
+    <div id="top">
     <div class="panel" id="banner">
         <div id="state">connecting</div><div id="why"></div>
         <div class="big"><b id="speed">–</b><span>mph</span></div>
@@ -55,7 +60,8 @@ summary { color: var(--dim); font-size: 13px; cursor: pointer; }
         <div class="big"><b id="blinker">–</b><span>blinker</span></div>
         <div class="big"><b id="recording">–</b><span>recording</span></div>
     </div>
-    <div class="panel" id="error" hidden><h2 class="bad">Something failed. The push is off and stays off.</h2><pre></pre><button id="again">Start again</button></div>
+    <div class="panel" id="error" hidden><h2 class="bad">Something failed. The push is off and stays off.</h2><b></b><details><summary>Where it happened</summary><pre></pre></details><button id="again">Start again</button></div>
+    </div>
     <div id="left">
         <div id="stage"><img id="picture" alt=""><canvas id="overlay"></canvas></div>
         <div id="charts">
@@ -247,6 +253,7 @@ function show() {
 function showError(text) {
     $("error").hidden = !text
     $("error").querySelector("pre").textContent = text
+    $("error").querySelector("b").textContent = text.trim().split("\n").at(-1)
 }
 
 async function followState() {
