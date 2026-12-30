@@ -215,7 +215,7 @@ function drawLane() {
     g.translate(...now.shift)
     const points = side => seen[side].map((x, i) => [x, now.rows[i]]).filter(p => p[0] >= 0), left = points("left"), right = points("right")
     if (left.length && right.length) {
-        g.fillStyle = now.state === "steering" ? "rgba(89,209,140,.30)" : seen.state === "both" ? "rgba(255,255,255,.16)" : "rgba(255,176,46,.25)"
+        g.fillStyle = now.state === "steering" ? "rgba(89,209,140,.30)" : seen.state === "both" ? "rgba(88,183,255,.38)" : "rgba(255,176,46,.25)"
         g.beginPath()
         left.concat(right.reverse()).forEach(p => g.lineTo(...p))
         g.fill()
