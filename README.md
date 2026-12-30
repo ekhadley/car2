@@ -42,6 +42,7 @@ On Gale, in `~/wgmn/car`: `.venv/bin/python drive.py`, then open http://localhos
 | Detect | `python lanes.py data/DRIVE.mkv` | `DRIVE.res18.json`, raw points of the two lines. About 100 frames/s on Tav |
 | Clean | `python track.py data/DRIVE.res18.json` | `DRIVE.res18-clean.json`, a trusted lane or "off" for each frame |
 | Steer | `python steer.py data/DRIVE.res18-clean.json` | adds the wheel angle to that file. Rerun it after every `track.py` |
+| Try openpilot | `python comma.py data/DRIVE.mkv` | `DRIVE.comma.npz`: the lanes, path, steering and speed from openpilot 1.0's driving model. `drive.py` doesn't use it |
 | Watch | `job start car-viewer -- .venv/bin/python viewer.py` | http://tav:7440, and `/label` for labeling |
 
 Use the python in `.venv`. The docstring at the top of each script describes its method and its output.
