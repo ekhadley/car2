@@ -1,6 +1,6 @@
 """Try drive.py against a pretend car and ESP (fake_car.py), including failures: python test_drive.py [NAME...]. Nothing real is connected or moved.
 
-Each test starts the whole program on one of two pretend cars: parked, or in the recorded drive of 2026-12-25 with its video. The replay_ tests let drive.py start the pretend car itself, as the dashboard does for a recorded drive.
+Each test starts the whole program on a pretend car: parked, in the recorded drive of 2026-12-25 with its video, or standing still with that video. The replay_ tests let drive.py start the pretend car itself, as the dashboard does for a recorded drive.
 """
 import json
 import subprocess
@@ -29,7 +29,7 @@ class Running:
         driving = kind == "driving"
         self.car = FakeCar(CAN, AT - 1) if driving else FakeCar()   # the video started a second before the log
         command = [sys.executable, "drive.py", "--no-record", "--quiet", "--port", str(port), "--esp", self.car.esp_path, "--can", self.car.can_path]
-        self.process = subprocess.Popen(command + (["--video", VIDEO, "--aim", AIM, "--at", str(AT)] if driving else ["--only", "car,esp"]), stdout=subprocess.DEVNULL)
+        self.process = subprocess.Popen(command + (["--video", VIDEO, "--aim", AIM, "--at", str(AT)] if kind != "parked" else ["--only", "car,esp"]), stdout=subprocess.DEVNULL)
         self.until(lambda s: s.get("angle") is not None and not s["missing"], 15)
 
     def state(self):
@@ -237,6 +237,15 @@ def driving_camera_freezes(run):
     subprocess.run(["pkill", "-CONT", "-P", str(run.process.pid), "-x", "ffmpeg"], check=True)
 
 
+def stopped_sees_the_lane(run):
+    """At a red light: the car stands still, and the camera sees a clear lane."""
+    run.until(lambda s: s["picture"] and s["picture"]["state"] == "both", 10)
+    time.sleep(2)
+    state = run.state()
+    assert state["speed"] == 0 and state["picture"]["steer"] is not None and not state["error"], state["error"]
+    print(f"    standing still with a lane in view, it wants {state['picture']['steer']:+.1f} degrees and keeps running")
+
+
 def replay_scrubs(run):
     run.on("lane", hands="fade", brake="keep")
     run.until(lambda s: s["state"] == "steering", 10)
@@ -284,7 +293,7 @@ def try_one(name, port):
         run.close()
 
 
-TESTS = {name: test for name, test in list(globals().items()) if name.startswith(("parked_", "driving_", "replay_"))}
+TESTS = {name: test for name, test in list(globals().items()) if name.startswith(("parked_", "driving_", "stopped_", "replay_"))}
 
 if __name__ == "__main__":
     if len(sys.argv) == 2:   # one test, in this process. The port is free as long as every test has its own

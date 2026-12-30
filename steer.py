@@ -16,6 +16,7 @@ from track import CENTER_X, FOCAL, HEIGHT, HORIZON, x_of
 
 SPEED = 24.6           # m/s, 55 mph, assumed for the whole drive until the speed is read from the car
 LOOK_AHEAD = 1.5       # seconds
+SLOWEST = 5            # m/s. Below this it looks as far ahead as at this speed, since the road right in front of the car is outside the picture
 WHEELBASE = 2.66       # meters
 STEERING_RATIO = 18.5  # degrees at the steering wheel per degree at the front wheels. Fitted to wheel angle, speed and yaw rate in the drive of 2026-12-25
 UNDERSTEER = 0.0014    # s^2/m, extra front wheel angle needed at speed. Same fit, but uncertain: only 32 s of it were above 80 km/h
@@ -31,6 +32,11 @@ CENTER_TIME = 60       # seconds, how slowly the straight-ahead direction follow
 def wheel_angle(curvature, speed):
     """Steering wheel degrees that hold an arc of this curvature (1/meters)."""
     return np.degrees(curvature * (WHEELBASE + UNDERSTEER * speed ** 2)) * STEERING_RATIO
+
+
+def look_ahead(speed):
+    """Meters down the road to the point that it aims at."""
+    return LOOK_AHEAD * max(speed, SLOWEST)
 
 
 def most_angle(speed):
@@ -53,7 +59,7 @@ class Controller:
             return None
         middle = (lane[0] + lane[1]) / 2
         self.center += (middle[0] - self.center) * dt / CENTER_TIME
-        distance = LOOK_AHEAD * speed
+        distance = look_ahead(speed)
         row = HORIZON + HEIGHT * FOCAL / distance
         x = float(x_of(middle, row)) + self.offset * FOCAL / distance
         sideways = (x - self.center) * distance / FOCAL

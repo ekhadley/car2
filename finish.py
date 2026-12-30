@@ -37,7 +37,7 @@ run = {
     "run": "live", "model": "res18", "view": lanes.VIEW, "rows": ROWS.tolist(), "shift": pictures[0]["shift"], "t": [round(p["t"] - start, 3) for p in pictures],
     **{key: [p[key] for p in pictures] for key in ("brightness", "left_conf", "right_conf", "left", "right", "state", "reason", "lane", "offset", "heading", "curvature", "steer", "aim", "ahead")},
     "wheel": column("angle", -1), "push": column("push", -1), "hands": column("hands", -1), "speed": speed, "doing": [row["state"] for row in rows],
-    "steering": {"max": steer.MAX_ANGLE, "horizon": track.HORIZON, "focal": track.FOCAL, "height": track.HEIGHT, "distance": [round(steer.LOOK_AHEAD * v, 1) for v in speed], "degrees_per_curvature": [round(float(steer.wheel_angle(1, v))) for v in speed]},
+    "steering": {"max": steer.MAX_ANGLE, "horizon": track.HORIZON, "focal": track.FOCAL, "height": track.HEIGHT, "distance": [round(steer.look_ahead(v), 1) for v in speed], "degrees_per_curvature": [round(float(steer.wheel_angle(1, v))) for v in speed]},
 }
 path = args.video.with_suffix(".live.json")
 path.write_text(json.dumps(run, separators=(",", ":")))
