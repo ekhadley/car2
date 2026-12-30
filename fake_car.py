@@ -1,7 +1,6 @@
 """A pretend car and ESP for trying drive.py at the desk: python fake_car.py data/drive_2026-12-25_09-47-08.mkv data/can_2026-12-25_09-47-09.log --at 300
 
-It starts drive.py on the recorded video, with two pretend serial ports:
-The camera's aim for the video is in data/DRIVE.aim.json, written by calibrate.py --write.
+It starts drive.py on the recorded video, with two pretend serial ports. The camera's aim for the video has to be in data/DRIVE.aim.json (calibrate.py --write).
 - The ESP is the real core.c from firmware/esp, with a made-up torque sensor.
 - The car sends the messages of the recorded drive, except the wheel angle and the torques. Those come from a simple wheel that turns with the push (the model in wheel.py), and that starts straight.
 The video can't react to the steering, so this shows whether the parts work together, and not how well the car would stay in the lane.

@@ -2,6 +2,7 @@
 import binascii
 import ctypes
 import subprocess
+import tempfile
 from pathlib import Path
 
 FOLDER = Path(__file__).parent
@@ -16,8 +17,9 @@ class Core(ctypes.Structure):
     _fields_ = [("mode", ctypes.c_int), ("push", ctypes.c_float), ("wanted", ctypes.c_float), ("hands", ctypes.c_float), ("red", ctypes.c_int), ("green", ctypes.c_int), ("black", ctypes.c_int), ("white", ctypes.c_int), ("relays", ctypes.c_bool), ("number", ctypes.c_int), ("last_push", ctypes.c_uint32), ("last_good", ctypes.c_uint32), ("switched", ctypes.c_uint32), ("last_step", ctypes.c_uint32), ("sensor_ok", ctypes.c_bool)]
 
 
-subprocess.run(["gcc", "-shared", "-fPIC", "-O1", "-Wall", "-Wextra", "-Werror", "-o", FOLDER / "core.so", FOLDER / "src/core.c", "-lm"], check=True)
-library = ctypes.CDLL(str(FOLDER / "core.so"))
+with tempfile.TemporaryDirectory() as folder:   # its own copy, since several tests run at once
+    subprocess.run(["gcc", "-shared", "-fPIC", "-O1", "-Wall", "-Wextra", "-Werror", "-o", f"{folder}/core.so", FOLDER / "src/core.c", "-lm"], check=True)
+    library = ctypes.CDLL(f"{folder}/core.so")
 
 
 def signed_line(text):
