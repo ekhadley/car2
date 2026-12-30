@@ -2,7 +2,7 @@
 
 ## Project structure
 
-The Python scripts at the repository root process recorded RAV4 drives. `lanes.py` detects lane boundaries, `track.py` filters unreliable detections, and `steer.py` computes wheel angles. `viewer.py` serves `viewer.html` and `label.html`.
+The Python scripts at the repository root process recorded RAV4 drives. `lanes.py` detects lane boundaries, `track.py` filters unreliable detections, and `steer.py` computes wheel angles. `viewer.py` serves `viewer.html` and `label.html`. `drive.py` runs the same steps live on Gale and steers. The README lists the files that belong to it. `firmware/esp/` holds the ESP32's program: `core.c` decides, and `main.c` connects it to the hardware.
 
 Git tracks the labeled frames in `data/labels/` and viewer marks in `data/*.marks.json`. Keep drive videos and generated runs in `data/`, ONNX weights in `models/`, and plots in `figures/`. These local assets are ignored.
 
@@ -32,13 +32,15 @@ Use four spaces, `snake_case` for modules and functions, and uppercase constants
 
 ## Testing and evaluation
 
-Use the offline scripts for validation. There is no configured unit test suite or coverage threshold.
+Use the offline scripts for validation. Nothing real is connected or moved by these:
+
+- After changes to the live program, run `python test_drive.py`, and after changes to `core.c`, `python firmware/esp/test_core.py`.
 
 - Compare matching raw and cleaned runs with `python evals.py data/DRIVE.res18.json data/DRIVE.res18-clean.json --list` to locate `WRONG` frames.
 - Tune only on the default `tune` split. Reserve `--split test` for held-out evaluation.
 - Run `python stress.py` to check glare, blur, and camera shifts on labeled clips.
 
-Keep `drive_test.py`, `push.py`, `hold_angle.py`, `fail_*.py` and `probe_*.py` out of routine checks. They can transmit commands to the vehicle, and `push.py`, `hold_angle.py` and `fail_midpush.py` move the steering wheel.
+Keep `drive.py` with real devices, `drive_test.py`, `push.py`, `hold_angle.py`, `fail_*.py` and `probe_*.py` out of routine checks. They can transmit commands to the vehicle, and `drive.py`, `push.py`, `hold_angle.py` and `fail_midpush.py` can move the steering wheel.
 
 ## Commits and pull requests
 

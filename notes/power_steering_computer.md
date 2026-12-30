@@ -446,23 +446,56 @@ The AITRIP relays stay in the car for road use, and their contact resistance is 
 
 Toyota's [light kit instructions](https://www.toyotapartsdeal.com/resources/installation/tpd/18_my17%20rav4-hv%20interior%20light%20kit%20issa.pdf) for the 2017 RAV4 show on pages 2 to 6 and 13 to 14 how to take out the glove box, radio and cluster, and a wire route from the cluster past the radio to the passenger side. A copy is in `figures/toyota_light_kit_wire_route.pdf`.
 
+### The new programs, not yet in the car
+
+Written on 2026-12-29 after the parked tests, to replace `hold.py`, `passthrough.py`, `push.py`, `hold_angle.py` and `esp_main.py`. **They were tested only on a computer**, with a pretend car (`fake_car.py`) that runs the ESP's real decision code. No real ESP has run the C program yet: its pins, timing and watchdog are untested. The earlier programs are unchanged, and Gale still has them in `~/lanecam`.
+
+- **Install the ESP's program**, relays off: `cd ~/wgmn/car/firmware/esp && uvx --offline --python 3.13 platformio run -t upload`. Gale has everything for this without internet.
+- **Go back to MicroPython:** `uvx --offline --python 3.13 esptool --port /dev/ttyUSB0 erase-flash`, the same with `write-flash 0x1000 ~/lanecam/esp/esp32_micropython_v1.29.0.bin`, then `uvx --offline --python 3.13 mpremote connect /dev/ttyUSB0 cp ~/lanecam/esp/esp_main.py :main.py`.
+- **Run it:** `drive.py`, see "Driving" in the README. Crash and hang, for the failure tests, are buttons under "Tests".
+
+What is different on the ESP, and why:
+
+| | MicroPython | C |
+|---|---|---|
+| Loop | about 2.7 ms | 1 ms, on a processor of its own, so USB can't hold it up |
+| Smallest change of the output | 0.098 Nm | 0.049 Nm, by moving one wire at a time |
+| Speed of the added push | jumps | at most 4 Nm/s growing and 10 Nm/s shrinking |
+| Laptop goes silent | push gone after 200 ms at once | starts to fade after 100 ms, gone after 300 ms at the most |
+| Restart after a hang | 50 ms | 10 ms |
+| Sensor signals wrong | relays back after 10 loops, about 27 ms | after 10 ms, and until then the last good signal |
+| Garbled commands | known ones are accepted | every line has a checksum |
+| After a restart | a push command switches the relays on again | stays off until it is switched on |
+
+It is C and not Rust because the voltages in this file were measured with Espressif's own ADC calibration, which C uses directly.
+
+**How the wheel answers to torque**, fitted to Ethan's steering in the drive of 2026-12-25 (R² 0.7 to 0.8):
+
+| Speed | To hold the wheel off center | Friction |
+|---|---|---|
+| 20 to 40 km/h | 0.06 Nm per degree | 0.51 Nm |
+| 40 to 60 | 0.11 | 0.54 |
+| 60 to 80 | 0.12 | 0.56 |
+| 80 to 100 (33 s only) | 0.27 | 0.60 |
+
+Moving it takes another 0.018 Nm per degree per second. So 2 Nm should hold about 13 degrees at 40 to 50 mph. In a calculation with this model, the controller of `hold_angle.py` would weave by about 1 m in the lane, because it takes seconds to overcome the friction. The one in `wheel.py` stays within about 0.2 m. The real car will differ.
+
 ### Next steps
 
 In no fixed order. What the road and empty lot tests show will change this list.
 
-- Find out why answers go missing on the ESP's USB line.
+- Repeat the parked tests with the new programs: pass-through, a push, an angle, taking over, crash, hang, and a pulled cable.
+- See whether answers still go missing on the ESP's USB line. The dashboard counts them.
 - Drive in pass-through, and look at how the ESP, its USB power and the assist behave.
 - Failures not tried yet: a sensor wire opens, and the ESP dies while the driver is turning the wheel.
-- Let `hold_angle.py` follow a moving target and run outside Park.
 - Try ways of handing over between the driver and the program (see "Open design questions").
 - Measure the delay from a push to the motor current.
 - Bigger angles. The driver's own turns at 13:32 on 2026-12-28 needed about 3.7 Nm at 60 to 180 degrees, 4.5 Nm at 240 to 300 and 5.4 Nm near the stops, parked. The ESP can fake about 5 Nm.
 - First readings of the relay contact resistance.
-- Connect the lane detection. See "Next" in the README.
 
 ### Limits in the programs, and where they come from
 
-All of these were picked for parked tests and are easy to change. The 2 Nm and 15 degrees in particular will probably change after driving tests, because nobody knows yet how much push a moving car needs.
+The first table is for the earlier programs, and the second for `drive.py`. All of these were picked for parked tests or by calculation, and are easy to change. The 2 Nm and 15 degrees in particular will probably change after driving tests, because nobody knows yet how much push a moving car needs.
 
 | Value | Where | Source | What it costs |
 |---|---|---|---|
@@ -478,7 +511,19 @@ All of these were picked for parked tests and are easy to change. The 2 Nm and 1
 | Middle level, volts per step, Nm per step | `MIDDLE`, `OFFSET`, `MV_PER_STEP`, `NM_PER_STEP` | Measured in the car, 2026-12-28 and 29 | |
 | How fast it corrects the angle | `P`, `I`, `CLOSE` in `hold_angle.py` | Claude's guesses. No wobble while parked | Slow: about 3 s for 10 degrees. Will need new values for a moving car |
 
-**Why the push limit is on the ESP:** the ESP is the last step before the steering computer, so its limit also holds when a program on the laptop is wrong. It costs very little: raising it means reinstalling `esp_main.py`, which works with the engine running and the relays off. The laptop can always use a lower limit. The ESP is not on the car's bus, so anything that needs the brake, speed or wheel angle has to be on the laptop, unless the ESP gets its own bus connection. What is missing on the ESP is a limit on how fast the push may change.
+| Value, new programs | Where | Source | What it costs |
+|---|---|---|---|
+| At most 2 Nm of added push | `core.c`, `pilot.py` | As above | As above |
+| Push grows by at most 4 Nm/s and shrinks by 10 | `core.c` | Claude's guess. It softens jumps, also from a wrong program | Reaching 2 Nm takes 0.5 s, and a wrong push takes up to 0.2 s to go away |
+| Push fades after 100 ms without a command | `core.c` | Claude's choice. Commands come every 20 ms | A laptop hiccup that is longer than that is felt as a short dip |
+| Gives way to the driver between 1.0 and 2.5 Nm, and comes back within 1 s | `GIVE_WAY`, `RETURN` in `pilot.py` | Claude's guess. Ethan's usual torque while driving is 0.7 Nm, and over 1.2 to 1.4 in a tenth of the time (measured) | A driver who holds the wheel firmly weakens the steering |
+| Follows the lane from 29 to 112 km/h | `LANE_SPEEDS` in `pilot.py` | Claude's guess | Nothing below that |
+| Waits while a blinker is on, out of D, or without a lane | `pilot.py` | Claude's choice | It comes back by itself, with a sound |
+| At most 15 degrees, and 1 m/s² of sideways acceleration | `steer.py` | Claude's guess | Tighter curves are left to the driver |
+| The lane may be 0.4 s old | `MOST_LANE_AGE` in `drive.py` | Claude's guess. Usual is about 0.1 s | A frozen camera is noticed that much later. In the tests the push was gone after about 0.5 s |
+| Relays switch on only with less than 1 Nm from the hands | `CALM` in `pilot.py` | Claude's choice, since switching was only tried hands off. Switching off has no such check | Let go of the wheel for a moment to switch on |
+
+**Why the push limit is on the ESP:** the ESP is the last step before the steering computer, so its limit also holds when a program on the laptop is wrong. It costs very little: raising it means reinstalling `esp_main.py`, which works with the engine running and the relays off. The laptop can always use a lower limit. The ESP is not on the car's bus, so anything that needs the brake, speed or wheel angle has to be on the laptop, unless the ESP gets its own bus connection.
 
 **The ESP:** an ESP32 DevKit V1 (chip ESP32-D0WD-V3) with MicroPython 1.29.0, on Gale's USB. `firmware/esp_main.py` is its `main.py`. `D25` and `D26` are its two analog outputs, 8 bits each. When no command comes for 200 ms it only drops the added push. To install it: `uvx mpremote connect /dev/ttyUSB0 cp esp_main.py :main.py`.
 

@@ -2,14 +2,35 @@
 
 A webcam finds the lane, and the car's own power steering motor turns the wheel by a few degrees to stay in it. The car is a 2015 RAV4 LE (FWD, built in Japan) and the target is mostly straight roads. The goal is hands-off lane keeping: the driver watches the road, keeps their hands off the wheel, and takes over when needed. The older version, for another car, is `ekhadley/car` on GitHub: yellow color threshold plus PID.
 
-Status on 2026-12-29: **two halves work, and they are not connected.**
+Status on 2026-12-29: **everything is connected in one program, `drive.py`, which has only run against a pretend car.**
 
-- **Seeing the lane** works on recorded video, and calculates a wheel angle for each frame. Nothing runs live.
-- **Steering** works in the parked car: software turns the wheel to an angle and holds it, with normal power assist for the driver, and the steering goes back to stock by itself when the electronics fail. See `notes/power_steering_computer.md`. The car has never moved with it connected.
+- **Seeing the lane** works on recorded video, and live on Gale at about 18 pictures per second.
+- **Steering** worked in the parked car with the earlier programs (`hold.py`, `hold_angle.py` and a MicroPython program on the ESP). `drive.py` and the ESP's new program in C replace them, and have not been in the car yet. See `notes/power_steering_computer.md`. The car has never moved with the ESP in charge.
 
 [`notes/steering_system.html`](notes/steering_system.html) shows how the parts of the planned system fit together, how far each one is, and what is still open. It is a living document: update it once something is solid, not during testing.
 
-## Pipeline
+## Driving
+
+On Gale, in `~/wgmn/car`: `.venv/bin/python drive.py`, then open http://localhost:7441. The page also opens on the phone over Tailscale. The docstring of `drive.py` has the options.
+
+- **Modes:** Off (relays off), Pass through, and Follow lane. The cruise control main switch also starts and ends lane following. Two test modes hold an angle or push with a fixed torque, also while parked.
+- **What it does when you steer or brake** can be switched on the page, because it isn't decided yet: give way and come back, or stop; go on, or wait.
+- **In pass-through it still shows the angle that it would steer to**, next to the real one. That compares it with the driver without letting it steer.
+- **After the camera was moved:** record a few minutes of straight road, then `python calibrate.py data/DRIVE.mkv --start S --end S`. In the drive of 2026-12-25 the camera pointed 14 pixels to the side, and the wanted angle was wrong by 2 to 3 degrees until that was corrected.
+- **Afterwards:** copy `data/drive_DATE.*` to Tav and run `python finish.py data/drive_DATE.mkv`. The viewer then shows the drive with the real wheel angle, the pushes and when it was steering.
+
+| File | Job |
+|---|---|
+| `drive.py`, `dashboard.html` | the program and its page |
+| `pilot.py` | decides when it steers and when it stops |
+| `wheel.py` | turns a wanted angle into a push |
+| `car.py`, `can_adapter.py` | read the car's messages |
+| `esp_link.py`, `firmware/esp/` | the ESP and its program |
+| `fake_car.py`, `test_drive.py` | the pretend car, and tests of the whole program with it, including failures |
+
+**Tests, nothing real connected:** `python test_drive.py` (about 25 s, needs the drive of 2026-12-25 and its CAN log in `data/`) and `python firmware/esp/test_core.py`.
+
+## Working on recorded drives
 
 | Step | Command | Result |
 |---|---|---|
@@ -24,7 +45,7 @@ Use the python in `.venv`. The docstring at the top of each script describes its
 
 - **Detector:** Ultra-Fast-Lane-Detection v2 with TuSimple weights, in `models/`, from [PINTO_model_zoo entry 324](https://github.com/PINTO0309/PINTO_model_zoo/tree/main/324_Ultra-Fast-Lane-Detection-v2) (its `download.sh`). It sees a crop of the frame (`VIEW` in `lanes.py`) that matches its training videos. With the full frame, the left line is badly wrong.
 - **Cleanup:** fits a smooth line to each side, then checks lane width, parallel lines and sudden jumps. It can follow one line for up to 2 seconds. It only uses the past, so it can run live.
-- **Steering:** pure pursuit, aiming 1.5 seconds ahead, limited to ±6 degrees at the wheel and 20 degrees per second. All three are Claude's guesses, not tuned on a car.
+- **Steering:** pure pursuit, aiming 1.5 seconds ahead, limited to 1 m/s² of sideways acceleration (6 degrees at the wheel at 55 mph), 15 degrees and 20 degrees per second. All are Claude's guesses, not tuned on a car.
 
 Git holds the code, the labels with their pictures, and the viewer's marks. Drive videos, detections, models and figures are not in it: the first drive's video exists only on Tav (`data/`) and Gale (`~/lanecam/`).
 
@@ -47,11 +68,11 @@ With 0 wrong in 69, the true rate could still be about 4%. Two labels of the sam
 
 ## Known problems
 
-- **Auto exposure gets stuck at its darkest value.** The first drive is dark and purple from 11 to 29 minutes. Resetting it by hand works: `v4l2-ctl -c auto_exposure=1`, set `exposure_time_absolute`, then `auto_exposure=3`. The cause is unknown and nothing watches for it.
+- **Auto exposure gets stuck at its darkest value.** The first drive is dark and purple from 11 to 29 minutes. Resetting it by hand works: `v4l2-ctl -c auto_exposure=1`, set `exposure_time_absolute`, then `auto_exposure=3`. The cause is unknown. The dashboard warns when the picture is very dark.
+- **Rain:** in samples of the wet drive of 2026-12-23, 13:27, the lane was trusted in about 20% of the frames, against 85% that morning.
 - **Slow to switch on:** one bad frame restarts the half-second wait.
 - **One-line mode is the riskiest part.** From a cold start it was once about 40 cm off, at 4:32.
 - **A camera turned sideways is not detected.** A 2 degree tilt is.
-- **The steering is probably too aggressive.** At 5:45 it asks for the full 6 degrees on a straight road.
 - **The model's own confidence is useless:** it barely drops when a line is wrong.
 - OpenCV seeking by time in the mkv is off by up to a few tenths of a second. Read frames by packet position, as `pick_frames.py` does.
 
@@ -61,11 +82,11 @@ With 0 wrong in 69, the true rate could still be about 4%. Two labels of the sam
 |---|---|---|
 | Lens height | 1.52 m, from assuming a 12 ft lane | tape measure |
 | Lens distance from the car's centerline | unknown; it aims for the usual 30 cm right of the lane center | tape measure |
-| Speed | 55 mph all the time | CAN message `0x0B4`, already logged while driving on 2026-12-25 |
-| Steering ratio, understeer | 16, 3 degrees per g | CAN, from normal driving |
+| Speed | `steer.py` alone assumes 55 mph. `drive.py` uses the car's | |
+| Steering ratio, understeer | 18.5 and 0.0014 s²/m, fitted to the drive of 2026-12-25. Only 32 s of it were above 80 km/h | the same fit with more highway |
 | Focal length | 907 px | calibrate the camera |
 
-`HORIZON`, `CENTER_X` and `VIEW` depend on where the camera points. Redo them whenever it is mounted again.
+`HORIZON`, `CENTER_X` and `VIEW` belong to the camera's aim in the first drive. For any other aim, `calibrate.py` measures the difference.
 
 ## Hardware
 
@@ -77,12 +98,11 @@ With 0 wrong in 69, the true rate could still be about 4%. Two labels of the sam
 
 The steering hardware has its own list, in `notes/power_steering_computer.md`. On the software side:
 
-1. **A live version on Gale:** camera to wheel angle, without a video file in between. Measure frames per second and the total delay, and catch the stuck exposure.
-2. **Connect it to the steering.** `steer.py` counts right as positive, while `push.py`, `hold_angle.py` and the car count left as positive. The car's angle also reads a few degrees off when the wheel is straight. `hold_angle.py` has to follow a moving target, and it only runs in Park, a check that was added for the parked tests.
-3. **Switching on and off, and handing over to the driver:** open. The options and what they cost are under "Open design questions" in `notes/power_steering_computer.md`.
-4. **Tune it in the car:** look-ahead time, limits, and whether it weaves.
-5. **Fix the known problems above**, and the guesses that need measuring.
-6. **A logging drive on another day** with CAN and calculated steering, not connected. Label some of it as a fresh test.
-7. Slow trim for wind and road slope. It needs a car that reacts, so it can only be tuned while driving.
+1. **Try `drive.py` and the ESP's new program in the car.** Parked first, as with the earlier programs.
+2. **Record a drive with the new camera mount**, in pass-through if that works, and calibrate the camera.
+3. **Compare the wanted angle with the driver's** on that drive, then tune: look-ahead time, limits, and whether it weaves.
+4. **How handing over and braking should work:** try both choices on the road.
+5. **Lane detection:** rain and wipers, one-line mode, the slow start. Label some of the new footage as a fresh test.
+6. Slow trim for wind and road slope. It can only be tuned while driving.
 
 What can go wrong, and what hasn't been tested, is under "Risks" in `notes/power_steering_computer.md`.
