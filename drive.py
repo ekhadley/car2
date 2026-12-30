@@ -136,7 +136,7 @@ def find_lanes(shift, log):
         steering = controller.update(taken, tracker.lane, shared.speed)   # tracker.lane bridges single bad pictures
         times.append(time.time())
         seen = {
-            "number": done, "t": taken, "state": state, "reason": reason, "brightness": round(float(frame[::8, ::8].mean()), 1),
+            "number": done, "t": taken, "shift": shift, "state": state, "reason": reason, "brightness": round(float(frame[::8, ::8].mean()), 1),
             "left_conf": round(found["left"][1], 3), "right_conf": round(found["right"][1], 3),
             **track.describe(tracker.lane, ROWS),
             "steer": None if steering is None else round(steering[0], 2), "aim": None if steering is None else [round(float(v), 1) for v in steering[1]], "ahead": round(float(controller.center), 1),

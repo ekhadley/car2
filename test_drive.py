@@ -183,7 +183,7 @@ def driving_follows_the_lane(run):
     end = time.monotonic() + 12
     while time.monotonic() < end:
         s = run.state()
-        if s["state"] == "steering" and s["wanted"] is not None:
+        if s["share"] == 1 and s["wanted"] is not None:   # not in the first second, while the push grows
             errors.append(abs(s["angle"] - s["target"]))
             wanted.append(s["wanted"])
         time.sleep(0.05)

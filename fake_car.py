@@ -151,6 +151,7 @@ if __name__ == "__main__":
     ap.add_argument("video")
     ap.add_argument("can_log")
     ap.add_argument("--at", type=float, default=0)
+    ap.add_argument("--record", action="store_true", help="write drive.py's logs, for trying finish.py")
     args = ap.parse_args()
     fake = FakeCar(args.can_log, args.at)
-    subprocess.run([sys.executable, "drive.py", "--no-record", "--quiet", "--video", args.video, "--aim", str(Path(args.video).with_suffix(".aim.json")), "--at", str(args.at), "--esp", fake.esp_path, "--can", fake.can_path])
+    subprocess.run([sys.executable, "drive.py", *([] if args.record else ["--no-record"]), "--quiet", "--video", args.video, "--aim", str(Path(args.video).with_suffix(".aim.json")), "--at", str(args.at), "--esp", fake.esp_path, "--can", fake.can_path])

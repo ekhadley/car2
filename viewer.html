@@ -49,7 +49,8 @@ kbd { background: var(--bg); border: 1px solid var(--line); border-radius: 4px; 
         <label><input type="checkbox" id="show-steer" checked>steering</label>
     </div>
     <div class="chart"><p>Whole drive: brightness (gray), <span style="color:var(--bad)">problem or off</span>, <span style="color:var(--one)">one line only</span>, <span style="color:var(--mark)">marks</span>. Click to jump.</p><canvas id="overview" height="64"></canvas></div>
-    <div class="chart"><p><span style="color:var(--steer)">Steering wheel angle</span> the controller asks for, 30 seconds around now. Up is right, down is left. The top and bottom are its limit, ±6°; dashed lines are ±3°. Gaps are where it is off.</p><canvas id="steer" height="110"></canvas></div>
+    <div class="chart"><p><span style="color:var(--steer)">Steering wheel angle</span> the controller asks for<span class="live">, and the <span style="color:#fff">real one</span></span>, 30 seconds around now. Up is right, down is left. The top and bottom are its limit, ±<span id="limit"></span>°; dashed lines are half of that. Gaps are where it is off. <span class="live">Green: it was steering.</span></p><canvas id="steer" height="110"></canvas></div>
+    <div class="chart live"><p>Torque, ±3 Nm: <span style="color:var(--good)">the program's push</span>, <span style="color:var(--right)">the driver's hands</span>. Up is right. Dashed lines are 1 and 2 Nm.</p><canvas id="torque" height="110"></canvas></div>
     <div class="chart"><p>Position in lane, 30 seconds around now. Up is right of your usual position, down is left. Dashed lines are 0.5 m.</p><canvas id="offset" height="130"></canvas></div>
     <div class="chart"><p>Confidence, 0 to 1: <span style="color:var(--left)">left line</span>, <span style="color:var(--right)">right line</span></p><canvas id="conf" height="80"></canvas></div>
 </div>
@@ -136,6 +137,8 @@ function drawOverlay() {
     shown.forEach((run, order) => {
         const i = indexAt(run, now), colors = order ? OTHER : C
         if (now > run.t.at(-1) + 0.1) return
+        g.save()
+        g.translate(...(run.shift ?? [0, 0]))   // the lines are for a picture that was moved by this much
         const pts = side => run[side][i].map((x, k) => [x, run.rows[k]]).filter(p => p[0] >= 0)
         const left = pts("left"), right = pts("right")
         if (!order && $("show-fill").checked && left.length && right.length) {
@@ -161,12 +164,14 @@ function drawOverlay() {
             g.beginPath(); g.moveTo(center, y - 14); g.lineTo(center, y + 14); g.stroke()
         }
         if (!order && run.steer && $("show-steer").checked) drawSteering(g, run, i)
+        g.restore()
     })
 }
 
 // The path the asked-for steering would take, the point it aims at, and a gauge with the wheel angle
 function drawSteering(g, run, i) {
-    const { max, horizon, focal, height, distance, degrees_per_curvature } = run.steering
+    const { max, horizon, focal, height } = run.steering
+    const [distance, degrees_per_curvature] = [run.steering.distance, run.steering.degrees_per_curvature].map(v => Array.isArray(v) ? v[i] : v)   // a live run has its real speed
     const angle = run.steer[i], cx = 640, cy = 60, half = 260
     g.fillStyle = "rgba(10,12,16,.72)"
     g.beginPath(); g.roundRect(cx - half - 30, 12, 2 * half + 60, 92, 10); g.fill()
@@ -184,6 +189,7 @@ function drawSteering(g, run, i) {
     const end = cx + angle / max * half
     g.fillRect(Math.min(cx, end), cy + 16, Math.abs(end - cx), 12)
     g.beginPath(); g.arc(end, cy + 22, 9, 0, 7); g.fill()
+    if (run.wheel) { g.fillStyle = "#fff"; g.beginPath(); g.arc(cx + Math.max(-1, Math.min(1, run.wheel[i] / max)) * half, cy + 22, 6, 0, 7); g.fill() }
     g.strokeStyle = C.steer
     g.lineWidth = 6
     g.beginPath()
@@ -226,6 +232,12 @@ function drawDetail(id, height, series, toY, guides) {
         const from = indexAt(run, now - 15), to = indexAt(run, now + 15)
         g.fillStyle = "rgba(255,92,92,.25)"
         run.problems.filter(([a, b]) => b > now - 15 && a < now + 15).forEach(([a, b]) => g.fillRect(x(a), 0, Math.max(1.5, x(b) - x(a)), h))
+        if (run.doing && id !== "conf") {
+            g.fillStyle = "rgba(89,209,140,.16)"
+            g.beginPath()
+            for (let i = from; i < to; i++) if (run.doing[i] === "steering") g.rect(x(run.t[i]), 0, x(run.t[i + 1]) - x(run.t[i]), h)
+            g.fill()
+        }
         g.strokeStyle = C.line
         guides.forEach(v => { g.setLineDash(v ? [4, 5] : []); g.beginPath(); g.moveTo(0, toY(v, h)); g.lineTo(w, toY(v, h)); g.stroke() })
         g.setLineDash([])
@@ -253,7 +265,11 @@ function table(id, rows) {
 function render() {
     drawOverlay()
     drawOverview()
-    drawDetail("steer", 110, run => run.steer ? [[run.steer, C.steer]] : [], (v, h) => h / 2 - v / 6.3 * h / 2, [-3, 0, 3])
+    const max = shown[0]?.steering?.max ?? 6
+    $("limit").textContent = max
+    for (const part of document.querySelectorAll(".live")) part.hidden = !shown[0]?.wheel
+    drawDetail("steer", 110, run => run.steer ? [[run.steer, C.steer], ...(run.wheel ? [[run.wheel, "#fff"]] : [])] : [], (v, h) => h / 2 - v / max / 1.05 * h / 2, [-max / 2, 0, max / 2])
+    if (shown[0]?.push) drawDetail("torque", 110, run => [[run.hands, C.right], [run.push, C.good]], (v, h) => h / 2 - v / 3.1 * h / 2, [-2, -1, 0, 1, 2])
     drawDetail("offset", 130, run => [[run.offset, C.good]], (v, h) => h / 2 - v / 1.5 * h / 2, [-1, -0.5, 0, 0.5, 1])
     drawDetail("conf", 80, run => [[run.left_conf, C.left], [run.right_conf, C.right]], (v, h) => h - 4 - v * (h - 8), [0.5])
     $("clock").textContent = `${clock(now)} / ${clock(video.duration || 0)}`
@@ -266,6 +282,7 @@ function render() {
         ["position", off === null ? "unknown" : `${Math.abs(off).toFixed(2)} m ${off > 0 ? "right" : "left"}`],
         ["brightness", run.brightness[i]],
         ["status", run.bad[i] ? `<span style="color:var(--bad)">${run.state ? "off" : "problem"}</span>` : `<span style="color:${oneLine(run, i) ? "var(--one)" : "var(--good)"}">${run.state ? STATUS[run.state[i]] : "ok"}</span>`],
+        ...(run.wheel ? [["program", run.doing[i]], ["speed", (run.speed[i] * 2.23694).toFixed(0) + " mph"]] : []),
         ...(run.state ? [["reason", run.reason[i] || "-"], ["heading", run.heading[i] === null ? "-" : run.heading[i].toFixed(1) + "°"]] : []),
     ])
 }
@@ -358,7 +375,7 @@ for (const id of ["show-lines", "show-fill", "show-center", "show-steer"]) $(id)
 for (const b of document.querySelectorAll("[data-step]")) b.onclick = () => step(+b.dataset.step)
 for (const b of document.querySelectorAll("[data-bad]")) b.onclick = () => jumpToProblem(+b.dataset.bad)
 $("overview").onpointerdown = $("overview").onpointermove = e => { if (e.buttons) seek(e.offsetX / $("overview").clientWidth * video.duration) }
-for (const id of ["steer", "offset", "conf"]) $(id).onpointerdown = e => seek(now - 15 + e.offsetX / $(id).clientWidth * 30)
+for (const id of ["steer", "torque", "offset", "conf"]) $(id).onpointerdown = e => seek(now - 15 + e.offsetX / $(id).clientWidth * 30)
 window.onresize = render
 document.onkeydown = e => {
     if (e.target.matches("input[type=text]") || e.ctrlKey || e.metaKey || e.altKey) return
