@@ -142,29 +142,33 @@ class Tracker:
         return state, pair_problem or ("" if state == "both" else "line jumped")
 
 
+def describe(lane, rows):
+    """The numbers that are saved for a frame, from a pair of lines (Tracker.lane), or from None."""
+    if lane is None:
+        return {"left": [-1] * len(rows), "right": [-1] * len(rows), "lane": None, "offset": None, "heading": None, "curvature": None}
+    left, right = ([-1 if row < FIRST_ROW else round(float(x_of(line, row)), 1) for row in rows] for line in lane)
+    a, b, c = (lane[0] + lane[1]) / 2
+    return {
+        "left": left, "right": right,
+        "lane": [[round(float(v), 4) for v in line] for line in lane],        # a, b, c of both lines
+        "offset": round(float(-b * HEIGHT), 3),                               # meters right of the lane center
+        "heading": round(float(np.degrees((a - CENTER_X) / FOCAL)), 2),       # degrees, road direction seen from the car, + is right
+        "curvature": round(float(2 * c / (FOCAL ** 2 * HEIGHT)), 6),          # 1/meters, + is a right curve
+    }
+
+
 def track(run):
     rows = np.array(run["rows"], float)
     points = [np.where(np.array(run[side], float) < 0, np.nan, np.array(run[side], float)) for side in ("left", "right")]
-    out = {key: run[key] for key in ("model", "view", "rows", "t", "brightness", "left_conf", "right_conf")}
+    out = {key: run[key] for key in ("model", "view", "shift", "rows", "t", "brightness", "left_conf", "right_conf") if key in run}
     out |= {key: [] for key in ("left", "right", "state", "reason", "lane", "offset", "heading", "curvature")}
     tracker = Tracker()
     for i, t in enumerate(run["t"]):
         state, reason = tracker.update(t, rows, points[0][i], points[1][i])
         out["state"].append(state)
         out["reason"].append(reason)
-        if state == "off":
-            for side in ("left", "right"):
-                out[side].append([-1] * len(rows))
-            for key in ("lane", "offset", "heading", "curvature"):
-                out[key].append(None)
-            continue
-        for side, line in zip(("left", "right"), tracker.lane):
-            out[side].append([-1 if row < FIRST_ROW else round(float(x_of(line, row)), 1) for row in rows])
-        out["lane"].append([[round(float(v), 4) for v in line] for line in tracker.lane])        # a, b, c of both lines
-        a, b, c = (tracker.lane[0] + tracker.lane[1]) / 2
-        out["offset"].append(round(float(-b * HEIGHT), 3))                                     # meters right of the lane center
-        out["heading"].append(round(float(np.degrees((a - CENTER_X) / FOCAL)), 2))              # degrees, road direction seen from the car, + is right
-        out["curvature"].append(round(float(2 * c / (FOCAL ** 2 * HEIGHT)), 6))                 # 1/meters, + is a right curve
+        for key, value in describe(None if state == "off" else tracker.lane, rows).items():
+            out[key].append(value)
     return out
 
 

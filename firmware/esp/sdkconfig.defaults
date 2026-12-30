@@ -1,0 +1,10 @@
+# Nothing but our own lines on the USB serial port, apart from the chip's boot message
+CONFIG_ESP_CONSOLE_NONE=y
+CONFIG_BOOTLOADER_LOG_LEVEL_NONE=y
+CONFIG_LOG_DEFAULT_LEVEL_NONE=y
+# A crash restarts the chip at once, instead of printing first while the relays stay on
+CONFIG_ESP_SYSTEM_PANIC_SILENT_REBOOT=y
+# control() keeps the second processor busy on purpose
+CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1=n
+CONFIG_FREERTOS_HZ=1000
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y

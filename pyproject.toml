@@ -6,4 +6,6 @@ dependencies = [
     "numpy>=2.5.5",
     "onnxruntime-gpu>=1.32.0",
     "opencv-python-headless>=5.1.0.95",
+    "openvino>=2026.5.1",
+    "pyserial>=3.5",
 ]

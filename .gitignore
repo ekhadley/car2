@@ -3,7 +3,8 @@ __pycache__/
 .claude/
 models/
 figures/
-# Drive videos and detections are too big. The labels, their pictures and the viewer's marks are kept.
+# Drive videos and detections are too big. The labels, their pictures and the viewer's marks and the camera's aim are kept.
 data/*
 !data/labels/
 !data/*.marks.json
+!data/*.aim.json

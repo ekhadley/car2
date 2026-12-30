@@ -1,4 +1,4 @@
-"""The CANable adapter with the patched firmware, as a serial port. Used by canlog.py and probe_lka.py. It needs only plain Python, so it runs on Gale as is."""
+"""The CANable adapter with the patched firmware, as a serial port. Used by drive.py, canlog.py and the test tools. It needs only plain Python, so it runs on Gale as is."""
 import glob
 import os
 import select
@@ -10,8 +10,8 @@ FIRMWARE = b"b158aa7-dirty"
 
 
 class Adapter:
-    def __init__(self):
-        ports = glob.glob("/dev/serial/by-id/*CANable2*")
+    def __init__(self, path=None):
+        ports = [path] if path else glob.glob("/dev/serial/by-id/*CANable2*")
         assert ports, "adapter not found: check the USB cable"
         self.fd = os.open(ports[0], os.O_RDWR | os.O_NOCTTY)
         tty.setraw(self.fd)

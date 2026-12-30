@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lane keeping</title>
+<style>
+:root { --bg: #0d0f13; --panel: #161920; --line: #2a2f3a; --text: #e2e5ec; --dim: #8a92a3; --good: #59d18c; --wait: #ffb02e; --driver: #58b7ff; --bad: #ff5c5c; --wanted: #ff7ae0; --actual: #ffffff; --ours: #59d18c; --hands: #58b7ff; --sum: #8a92a3; }
+* { box-sizing: border-box; }
+body { margin: 0; height: 100vh; background: var(--bg); color: var(--text); font: 15px/1.4 system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+main { height: 100%; padding: 10px; display: grid; gap: 10px; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 400px; }
+.panel { background: var(--panel); border-radius: 10px; padding: 10px 14px; }
+#banner { grid-column: 1 / -1; display: flex; align-items: center; gap: 22px; border-left: 14px solid var(--color, var(--dim)); }
+#state { font-size: 40px; font-weight: 750; line-height: 1.1; color: var(--color, var(--dim)); white-space: nowrap; }
+#why { font-size: 22px; flex: 1; min-width: 0; }
+.big { text-align: center; }
+.big b { display: block; font-size: 30px; line-height: 1.1; }
+.big span, h2, .key { color: var(--dim); font-size: 13px; }
+#left { display: grid; gap: 10px; grid-template-rows: minmax(0, 1fr) auto; min-height: 0; }
+#stage { position: relative; min-height: 0; background: #000; border-radius: 10px; overflow: hidden; }
+#stage img, #stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+#charts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+#charts canvas { width: 100%; height: 130px; display: block; }
+#right { display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow: auto; }
+h2 { margin: 0 0 8px; font-weight: 600; }
+button { background: #20252f; color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font: inherit; cursor: pointer; }
+button:hover { border-color: var(--dim); }
+button.on { background: #e2e5ec; color: #0d0f13; border-color: #e2e5ec; font-weight: 650; }
+#modes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+#modes button { padding: 16px 4px; font-size: 17px; }
+.row { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.row > span:first-child { flex: 1; color: var(--dim); }
+input[type=number] { width: 74px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 7px; font: inherit; }
+input[type=range] { width: 150px; accent-color: var(--wanted); }
+dl { display: grid; grid-template-columns: 1fr auto; gap: 3px 10px; margin: 0; }
+dt { color: var(--dim); } dd { margin: 0; text-align: right; }
+.bad { color: var(--bad); } .wait { color: var(--wait); }
+#events { flex: 1; min-height: 90px; overflow: auto; font-size: 13px; }
+#events div { display: flex; gap: 10px; } #events time { color: var(--dim); }
+summary { color: var(--dim); font-size: 13px; cursor: pointer; }
+#error { grid-column: 1 / -1; border: 2px solid var(--bad); }
+#error pre { margin: 0 0 8px; max-height: 30vh; overflow: auto; white-space: pre-wrap; font-size: 13px; }
+[hidden] { display: none !important; }
+@media (max-width: 1000px) {
+    body { height: auto; } main { display: flex; flex-direction: column; height: auto; }
+    #banner { flex-wrap: wrap; gap: 8px 18px; position: sticky; top: 0; z-index: 1; } #state { font-size: 30px; } #why { font-size: 17px; flex-basis: 100%; order: 9; } #why:empty { display: none; }
+    #stage { aspect-ratio: 16 / 9; } #left { display: contents; } #charts { grid-template-columns: 1fr; order: 3; } #right { overflow: visible; }
+}
+</style>
+<main>
+    <div class="panel" id="banner">
+        <div id="state">connecting</div><div id="why"></div>
+        <div class="big"><b id="speed">–</b><span>mph</span></div>
+        <div class="big"><b id="gear">–</b><span>gear</span></div>
+        <div class="big"><b id="pedal">–</b><span>brake</span></div>
+        <div class="big"><b id="blinker">–</b><span>blinker</span></div>
+        <div class="big"><b id="recording">–</b><span>recording</span></div>
+    </div>
+    <div class="panel" id="error" hidden><h2 class="bad">Something failed. The push is off and stays off.</h2><pre></pre><button id="again">Start again</button></div>
+    <div id="left">
+        <div id="stage"><img id="picture" alt=""><canvas id="overlay"></canvas></div>
+        <div id="charts">
+            <div class="panel"><h2>Wheel angle, left is up: <span style="color:var(--wanted)">wanted</span>, <span style="color:var(--actual)">real</span></h2><canvas id="angles"></canvas></div>
+            <div class="panel"><h2>Push in Nm, left is up: <span style="color:var(--ours)">ours</span>, <span style="color:var(--hands)">your hands</span></h2><canvas id="pushes"></canvas></div>
+            <div class="panel"><h2>Place in the lane in m, left is up. The line is where it aims</h2><canvas id="places"></canvas></div>
+        </div>
+    </div>
+    <div id="right">
+        <div class="panel" id="controls">
+            <div id="modes"><button data-mode="off">Off</button><button data-mode="pass">Pass-through</button><button data-mode="lane">Follow lane</button></div>
+            <div class="row"><span>When you steer</span><button data-hands="fade">it gives way</button><button data-hands="stop">it stops</button></div>
+            <div class="row"><span>When you brake</span><button data-brake="keep">it goes on</button><button data-brake="pause">it waits</button></div>
+            <div class="row"><span>Aim in the lane <b id="offset-text"></b></span><input type="range" id="offset" min="-0.9" max="0.9" step="0.05"></div>
+        </div>
+        <details class="panel" id="tests"><summary>Tests: these move the wheel, also while parked</summary>
+            <div class="row"><span>Hold an angle, + is left</span><input type="number" id="angle" value="10" min="-15" max="15" step="1"><button data-test="angle">Hold</button></div>
+            <div class="row"><span>Push in Nm, + is left</span><input type="number" id="push" value="1" min="-2" max="2" step="0.1"><button data-test="push">Push</button></div>
+            <div class="row"><span>Break the ESP on purpose</span><button data-break="crash">Crash</button><button data-break="hang">Hang</button></div>
+        </details>
+        <div class="panel"><h2>Is everything working</h2><dl id="health"></dl></div>
+        <div class="panel" id="events"></div>
+        <div class="key">Esc or space: stop pushing, keep pass-through</div>
+    </div>
+</main>
+<script type="module">
+const $ = id => document.getElementById(id)
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+const COLOR = Object.fromEntries(["line", "dim", "good", "wait", "driver", "bad", "wanted", "actual", "ours", "hands"].map(n => [n, css("--" + n)]))
+const STATES = { off: ["Off", "dim"], switching: ["Switching on", "wait"], pass: ["Pass-through", "actual"], steering: ["Steering", "good"], driver: ["You steer", "driver"], waiting: ["Waiting", "wait"] }
+const SECONDS = 30
+let now = {}, history = []
+
+const post = (path, body) => fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+const set = body => post("/set", body)
+const number = (value, digits = 1) => value === null || value === undefined ? "–" : value.toFixed(digits)
+
+for (const b of document.querySelectorAll("[data-mode]")) b.onclick = () => set({ mode: b.dataset.mode })
+for (const b of document.querySelectorAll("[data-hands]")) b.onclick = () => set({ hands: b.dataset.hands })
+for (const b of document.querySelectorAll("[data-brake]")) b.onclick = () => set({ brake: b.dataset.brake })
+for (const b of document.querySelectorAll("[data-break]")) b.onclick = () => set({ break: b.dataset.break })
+for (const b of document.querySelectorAll("[data-test]")) b.onclick = () => { const input = $(b.dataset.test); if (input.reportValidity()) set({ [b.dataset.test]: +input.value, mode: b.dataset.test }) }
+$("offset").onchange = e => set({ offset: +e.target.value })
+$("again").onclick = async () => { await post("/again", {}); $("state").textContent = "starting" }
+document.onkeydown = e => {
+    if (!["Escape", " "].includes(e.key) || e.target.matches("input[type=number]") && e.key === " ") return
+    e.preventDefault()
+    document.activeElement.blur()
+    if (now.mode !== "off") set({ mode: "pass" })
+}
+
+function fit(canvas) {
+    const w = canvas.clientWidth, h = canvas.clientHeight, dpr = devicePixelRatio
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) [canvas.width, canvas.height] = [Math.round(w * dpr), Math.round(h * dpr)]
+    const g = canvas.getContext("2d")
+    g.setTransform(dpr, 0, 0, dpr, 0, 0)
+    g.clearRect(0, 0, w, h)
+    return [g, w, h]
+}
+
+// series: [key, color] pairs. The scale grows with the values, but not below `least`
+function chart(id, series, least, guides) {
+    const [g, w, h] = fit($(id)), end = now.time, top = Math.max(least, ...history.flatMap(s => series.map(([key]) => Math.abs(s[key] ?? 0)))) * 1.05
+    const x = t => (t - end + SECONDS) / SECONDS * (w - 34), y = v => h / 2 - v / top * h / 2
+    g.font = "12px system-ui"
+    g.textAlign = "right"
+    g.textBaseline = "middle"
+    for (const v of guides.filter(v => Math.abs(v) < top)) {
+        g.strokeStyle = COLOR.line
+        g.beginPath(); g.moveTo(0, y(v)); g.lineTo(w - 34, y(v)); g.stroke()
+        g.fillStyle = COLOR.dim
+        g.fillText(v, w - 4, y(v))
+    }
+    g.lineWidth = 2
+    for (const [key, color] of series) {
+        g.strokeStyle = color
+        g.beginPath()
+        let pen = false
+        for (const s of history) {
+            if (s[key] === null || s[key] === undefined) { pen = false; continue }
+            pen ? g.lineTo(x(s.time), y(s[key])) : g.moveTo(x(s.time), y(s[key]))
+            pen = true
+        }
+        g.stroke()
+    }
+}
+
+function drawLane() {
+    const [g, w, h] = fit($("overlay")), seen = now.picture
+    if (!seen?.number || now.time - seen.t > 1) return
+    const scale = Math.min(w / 1280, h / 720)
+    g.translate((w - 1280 * scale) / 2, (h - 720 * scale) / 2)
+    g.scale(scale, scale)
+    g.save()
+    g.translate(...now.shift)
+    const points = side => seen[side].map((x, i) => [x, now.rows[i]]).filter(p => p[0] >= 0), left = points("left"), right = points("right")
+    if (left.length && right.length) {
+        g.fillStyle = now.state === "steering" ? "rgba(89,209,140,.30)" : seen.state === "both" ? "rgba(255,255,255,.16)" : "rgba(255,176,46,.25)"
+        g.beginPath()
+        left.concat(right.reverse()).forEach(p => g.lineTo(...p))
+        g.fill()
+    }
+    if (seen.aim) {   // the path that the wanted angle would take
+        const { horizon, focal, height, distance, degrees_per_curvature } = now.steering
+        g.strokeStyle = COLOR.wanted
+        g.lineWidth = 5
+        g.beginPath()
+        for (let z = height * focal / (720 - horizon); z <= distance; z += 0.5) g.lineTo(seen.ahead + seen.steer / degrees_per_curvature * z / 2 * focal, horizon + height * focal / z)
+        g.stroke()
+        g.beginPath(); g.arc(...seen.aim, 8, 0, 7); g.stroke()
+    }
+    g.restore()
+    gauge(g)
+}
+
+// The wheel angle over the picture: a scale with the wanted and the real angle. Left is left here
+function gauge(g) {
+    if (now.angle === null) return
+    const most = 15, half = 300, y = 60, x = v => 640 - Math.max(-1, Math.min(1, v / most)) * half
+    g.fillStyle = "rgba(10,12,16,.72)"
+    g.beginPath(); g.roundRect(640 - half - 40, 12, 2 * half + 80, 86, 12); g.fill()
+    g.strokeStyle = COLOR.dim
+    g.lineWidth = 2
+    g.beginPath()
+    for (let d = -most; d <= most; d++) { g.moveTo(x(d), y + (d % 5 ? 16 : 8)); g.lineTo(x(d), y + 26) }
+    g.stroke()
+    g.textAlign = "center"
+    g.font = "600 28px system-ui"
+    g.fillStyle = "#fff"
+    g.fillText(`${Math.abs(now.angle).toFixed(1)}° ${now.angle > 0.05 ? "left" : now.angle < -0.05 ? "right" : ""}`, 640, 46)
+    const marks = [[now.angle, COLOR.actual, 6]]
+    if (now.state === "steering" || now.wanted !== null) marks.unshift([now.state === "steering" ? now.target : now.wanted, COLOR.wanted, 14])
+    for (const [angle, color, size] of marks) { g.fillStyle = color; g.beginPath(); g.arc(x(angle), y + 18, size, 0, 7); g.fill() }
+}
+
+function health() {
+    const p = now.picture ?? {}, rows = []
+    const add = (name, text, level = "") => rows.push(`<dt>${name}</dt><dd class="${level}">${text}</dd>`)
+    if (now.parts.includes("camera")) {
+        const late = now.time - (p.t ?? 0)
+        add("Camera", p.number ? late > 1 ? `nothing for ${late.toFixed(0)} s` : `${number(p.rate, 0)} pictures/s, ${number(p.delay * 1000, 0)} ms late` : "no picture yet", !p.number || late > 0.4 ? "bad" : p.delay > 0.2 ? "wait" : "")
+        add("Lane", p.state === "off" ? p.reason : { both: "both lines", left: "left line only", right: "right line only" }[p.state] ?? "–", p.state === "off" ? "bad" : p.state === "both" ? "" : "wait")
+        add("Brightness", number(p.brightness, 0) + (p.brightness < 45 ? ", very dark: exposure stuck?" : ""), p.brightness < 45 ? "wait" : "")
+    }
+    if (now.parts.includes("car")) {
+        add("Car's messages", now.missing.length ? "missing " + now.missing.map(i => "0x" + i).join(", ") : "all there", now.missing.length ? "bad" : "")
+        add("Steering computer", now.warning ? "reports a fault" : now.warning === null ? "–" : "no fault", now.warning ? "bad" : "")
+        add("It feels", `${number(now.seen, 2)} Nm`)
+    }
+    if (now.parts.includes("esp")) {
+        add("ESP", `${now.esp}, slowest loop ${number(now.slowest / 1000, 1)} ms`, now.esp === "fault" ? "bad" : now.slowest > 5000 ? "wait" : "")
+        add("Lost answers", `${now.lost}, garbled ${now.garbled}`, now.lost > 20 ? "wait" : "")
+        add("Sensor", `${now.red} + ${now.green} = ${now.red + now.green} mV`)
+    }
+    add("Slowest decision", `${now.longest} ms`, now.longest > 60 ? "wait" : "")
+    $("health").innerHTML = rows.join("")
+}
+
+function show() {
+    const [label, color] = STATES[now.state] ?? [now.state, "dim"]
+    $("state").textContent = now.error ? "Error" : now.mode === "angle" || now.mode === "push" ? `Test: ${label.toLowerCase()}` : label
+    $("banner").style.setProperty("--color", COLOR[now.error ? "bad" : color])
+    $("why").textContent = now.why
+    $("why").className = now.state === "off" || now.state === "pass" ? "bad" : ""
+    $("speed").textContent = now.speed === null ? "–" : (now.speed * 2.23694).toFixed(0)
+    $("gear").textContent = now.gear ?? "–"
+    $("pedal").textContent = now.brake === null ? "–" : now.brake ? "on" : "off"
+    $("blinker").textContent = { left: "◀", right: "▶" }[now.blinker] ?? "–"
+    $("recording").textContent = now.name ? "yes" : "no"
+    $("recording").className = now.name ? "" : "bad"
+    $("controls").hidden = $("tests").hidden = !now.parts.includes("esp")
+    $("stage").style.visibility = now.parts.includes("camera") ? "" : "hidden"
+    for (const b of document.querySelectorAll("[data-mode]")) b.classList.toggle("on", b.dataset.mode === now.mode)
+    for (const b of document.querySelectorAll("[data-test]")) b.classList.toggle("on", b.dataset.test === now.mode)
+    for (const b of document.querySelectorAll("[data-hands]")) b.classList.toggle("on", b.dataset.hands === now.settings.hands)
+    for (const b of document.querySelectorAll("[data-brake]")) b.classList.toggle("on", b.dataset.brake === now.settings.brake)
+    if (document.activeElement !== $("offset")) $("offset").value = now.settings.offset
+    const offset = now.settings.offset
+    $("offset-text").textContent = `${Math.abs(offset).toFixed(2)} m ${offset < 0 ? "left" : "right"}`
+    chart("angles", [["shownTarget", COLOR.wanted], ["angle", COLOR.actual]], 5, [-90, -45, -15, -10, -5, 0, 5, 10, 15, 45, 90])
+    chart("pushes", [["push", COLOR.ours], ["hands", COLOR.hands]], 2, [-6, -4, -2, 0, 2, 4, 6])
+    chart("places", [["place", COLOR.actual]], 0.6, [-1, -0.5, 0, 0.5, 1])
+    drawLane()
+    health()
+    const events = now.events.toReversed().map(([t, text]) => { const row = document.createElement("div"), when = document.createElement("time"); when.textContent = new Date(t * 1000).toTimeString().slice(0, 8); row.append(when, text); return row })
+    $("events").replaceChildren(...events)
+}
+
+function showError(text) {
+    $("error").hidden = !text
+    $("error").querySelector("pre").textContent = text
+}
+
+async function followState() {
+    try {
+        const next = await (await fetch("/state")).json()
+        showError(next.error)
+        if (next.time && next.time !== now.time) {
+            now = next
+            const seen = now.picture
+            history.push({ time: now.time, angle: now.angle, shownTarget: now.state === "steering" ? now.target : now.wanted, push: now.push, hands: now.hands, place: seen?.offset === null || seen?.offset === undefined ? null : now.settings.offset - seen.offset })
+            history = history.filter(s => now.time - s.time < SECONDS)
+            show()
+        } else if (next.error) {
+            now.error = next.error
+            $("state").textContent = "Error"
+            $("banner").style.setProperty("--color", COLOR.bad)
+        }
+    } catch (error) {
+        if (!(error instanceof TypeError)) throw error   // fetch reports a server that is gone this way
+        $("state").textContent = "No connection"
+        $("banner").style.setProperty("--color", COLOR.bad)
+        $("why").textContent = "drive.py is not running, or not reachable"
+        await new Promise(done => setTimeout(done, 500))
+    }
+    setTimeout(followState, 50)
+}
+
+async function followPicture() {
+    let last = 0
+    while (true) {
+        try {
+            const reply = await fetch(`/picture.jpg?${last}`)
+            if (reply.ok) {
+                const is = +reply.headers.get("X-Number")
+                if (is !== last) {
+                    const url = URL.createObjectURL(await reply.blob()), old = $("picture").src
+                    $("picture").src = url
+                    await $("picture").decode()
+                    if (old) URL.revokeObjectURL(old)
+                }
+                last = is
+            } else await new Promise(done => setTimeout(done, 300))
+        } catch (error) {
+            if (!(error instanceof TypeError)) throw error
+            last = 0
+            await new Promise(done => setTimeout(done, 500))
+        }
+        await new Promise(done => setTimeout(done, 30))
+    }
+}
+
+followState()
+followPicture()
+</script>
+</html>
