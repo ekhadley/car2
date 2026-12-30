@@ -1,0 +1,45 @@
+# Repository Guidelines
+
+## Project structure
+
+The Python scripts at the repository root process recorded RAV4 drives. `lanes.py` detects lane boundaries, `track.py` filters unreliable detections, and `steer.py` computes wheel angles. `viewer.py` serves `viewer.html` and `label.html`.
+
+Git tracks the labeled frames in `data/labels/` and viewer marks in `data/*.marks.json`. Keep drive videos and generated runs in `data/`, ONNX weights in `models/`, and plots in `figures/`. These local assets are ignored.
+
+**Do not rerun `pick_frames.py`.** The hand annotations in `labels.jsonl` depend on the frame IDs in `frames.json`. When correcting a label, append a record through `/label`. The last record for each ID wins.
+
+`notes/steering_system.html` is a living diagram of the whole planned system: what works, what is planned and what is unknown. Keep it in line with the system and the plan, but only once something is solid: a result that has held up, a finished part, or a decided plan. Don't update it in the middle of testing. The comment at the top of the file says what to edit. Measurements and test results go in `notes/power_steering_computer.md`.
+
+In the notes, say where a value or a rule comes from: a measurement, a calculation, a manual, Ethan's choice, or an agent's guess. For a safety measure, say what it protects against and what it costs. Describe risks and open questions without turning them into required steps or bans.
+
+## Setup and local development
+
+From the repository root, run `uv sync --locked` and `source .venv/bin/activate` with Python 3.13 or newer. There is no separate build. See `README.md` for model weights and video preparation.
+
+Replace `DRIVE` with the recording’s filename stem. Run these commands in order.
+
+```sh
+python lanes.py data/DRIVE.mkv
+python track.py data/DRIVE.res18.json
+python steer.py data/DRIVE.res18-clean.json
+```
+
+Tracking rewrites the cleaned file. Rerun steering afterward to restore wheel angles. With Tailscale running and a matching MP4 in `data/`, start `python viewer.py` and open `http://localhost:7440`.
+
+## Coding style
+
+Use four spaces, `snake_case` for modules and functions, and uppercase constants such as `ROW_ANCHORS`. Group imports at the top. Start scripts with a docstring describing usage and outputs. No formatter or linter is configured.
+
+## Testing and evaluation
+
+Use the offline scripts for validation. There is no configured unit test suite or coverage threshold.
+
+- Compare matching raw and cleaned runs with `python evals.py data/DRIVE.res18.json data/DRIVE.res18-clean.json --list` to locate `WRONG` frames.
+- Tune only on the default `tune` split. Reserve `--split test` for held-out evaluation.
+- Run `python stress.py` to check glare, blur, and camera shifts on labeled clips.
+
+Keep `drive_test.py`, `push.py`, `hold_angle.py`, `fail_*.py` and `probe_*.py` out of routine checks. They can transmit commands to the vehicle, and `push.py`, `hold_angle.py` and `fail_midpush.py` move the steering wheel.
+
+## Commits and pull requests
+
+Commits use a descriptive, sentence-case subject. In PRs, explain the change, link relevant issues, and list commands run. For detection changes, compare `right`, `WRONG`, and `off` rates. Include screenshots for viewer changes.

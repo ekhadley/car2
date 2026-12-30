@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How software steers the car</title>
+<!--
+LIVING DOCUMENT. It shows the whole planned system and how far each part is. Keep it up to date once something is solid: a result that has
+held up, a part that is done, or a plan that is decided. Not in the middle of testing, and not for every trial or passing idea.
+- A part is built, proven, renamed, dropped or added to the plan: edit BOXES (and ARROWS), including its status.
+- A question is answered or a lasting new one comes up, or the order of work changes: edit DOUBTS and NEXT.
+- The circuit changes: edit the wiring part at the end of the script, and WIRING_NOTES.
+- Then set UPDATED. Describe how things are now, not how they were.
+Statuses: "car" worked in the parked car, "video" works on recorded video only, "planned" not built.
+Details and measurements belong in power_steering_computer.md and ../README.md. Keep the text here short.
+-->
+<style>
+:root { --back: #14171c; --box: #1f242c; --text: #e8eaed; --dim: #a3adba; --car: #7ddc8a; --video: #5cc8ff; --planned: #ffb454; --doubt: #ff7b72; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--back); color: var(--text); font: 17px/1.5 "Noto Sans", system-ui, sans-serif; }
+main { max-width: 1240px; margin: 0 auto; padding: 28px 20px 60px; }
+h1 { margin: 0; font-size: 30px; }
+h2 { margin: 36px 0 10px; font-size: 21px; }
+p { margin: 6px 0; }
+.dim { color: var(--dim); }
+.legend { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 18px 0 12px; }
+.legend span::before { content: ""; display: inline-block; width: 18px; height: 18px; margin-right: 9px; vertical-align: -3px; border: 3px solid; border-radius: 4px; }
+.legend .planned::before { border-style: dashed; }
+.legend .doubt::before { border-radius: 50%; background: var(--doubt); }
+.car { color: var(--car); } .video { color: var(--video); } .planned { color: var(--planned); } .doubt { color: var(--doubt); }
+.scroll { overflow-x: auto; }
+svg { display: block; width: 100%; min-width: 900px; }
+svg text { fill: var(--text); font-size: 19px; }
+svg .row { font-size: 21px; font-weight: bold; }
+svg .title { font-size: 23px; font-weight: bold; text-anchor: middle; }
+svg .words { fill: var(--dim); text-anchor: middle; }
+svg .label { fill: currentColor; font-size: 18px; }
+svg .part { cursor: pointer; outline: none; }
+svg .part rect { fill: var(--box); stroke: currentColor; stroke-width: 3; }
+svg .part.planned rect { stroke-dasharray: 12 8; }
+svg .part:hover rect, svg .part:focus-visible rect { fill: #29303b; }
+svg .part.chosen rect { fill: #303947; stroke-width: 5; }
+svg .arrow { fill: none; stroke: currentColor; stroke-width: 4; }
+svg .arrow.planned { stroke-dasharray: 10 7; }
+svg .number { fill: var(--back); font-weight: bold; text-anchor: middle; }
+#wiring .wire { fill: none; stroke-width: 4; }
+#wiring .casing { fill: none; stroke: var(--back); stroke-width: 16; }
+#wiring .body { fill: var(--box); stroke: currentColor; stroke-width: 3; }
+#wiring .body.planned { stroke-dasharray: 9 6; }
+#wiring .symbol { fill: none; stroke: currentColor; stroke-width: 3; }
+#wiring .value { fill: currentColor; font-weight: bold; }
+#wiring .small { fill: var(--dim); font-size: 17px; }
+#wiring .pin { font-weight: bold; }
+#about { background: var(--box); border-left: 5px solid var(--dim); border-radius: 8px; padding: 14px 20px; margin-top: 14px; min-height: 150px; }
+#about h3 { margin: 0 0 4px; font-size: 20px; }
+ol, ul { margin: 0; padding-left: 26px; }
+li { margin: 9px 0; }
+#doubts li::marker { color: var(--doubt); font-weight: bold; }
+</style>
+<main>
+<h1>How software steers the car</h1>
+<p class="dim">The whole planned system, and how far each part is. State on <span id="updated"></span>. Everything in the car has only been tested while parked. Click a part to read more about it.</p>
+<div class="legend">
+<span class="car">worked in the parked car</span>
+<span class="video">works on recorded video only</span>
+<span class="planned">not built yet</span>
+<span class="doubt">open question, numbered below</span>
+</div>
+<div class="scroll"><svg id="map" viewBox="40 145 1522 1040" role="group" aria-label="Diagram of the parts and how they connect"></svg></div>
+<div id="about" aria-live="polite"></div>
+<h2>Wiring</h2>
+<p class="dim">Drawn with the ESP off: the relays are at rest and the sensor is connected straight to the steering computer. This is how it is wired in the car, and it worked there while parked. A dot joins wires, and a gap means that they only cross. Wire numbers with a question mark are likely but not confirmed. The colors are certain. The ESP is drawn upside down, as you see it when its pins point at you.</p>
+<div class="scroll"><svg id="wiring" viewBox="20 40 1522 1115" role="img" aria-label="Wiring diagram of the torque sensor, the two relays, the ESP32 and the steering computer"></svg></div>
+<ul id="wiring-notes"></ul>
+<h2>What we don't know</h2>
+<ol id="doubts"></ol>
+<h2>Next, in no fixed order</h2>
+<ul id="next"></ul>
+<p class="dim" style="margin-top: 36px">Wiring, measurements and how to run it: <code>notes/power_steering_computer.md</code>. Lane detection: <code>README.md</code>.</p>
+</main>
+<script>
+const UPDATED = "2026-12-29"
+
+const WIDTH = 322
+const ROWS = [ // y, title
+    [172, "1. See the lane"],
+    [572, "2. Decide how hard to push (Gale)"],
+    [832, "3. Stand in for the sensor (car)"],
+]
+const BOXES = [
+    // x, y, height, status, title, the two lines in the box, number of the open question or 0, text shown on a click
+    [60, 190, 130, "video", "Camera", ["record.sh on Gale", "saves a video file"], 0,
+        "A webcam behind the mirror. It records to a file on Gale, which is copied to Tav afterwards. It needs a rigid mount, because the lane geometry depends on where it points."],
+    [446, 190, 130, "video", "lanes.py", ["finds the two lines", "of our lane"], 0,
+        "A neural network marks the left and right line in each frame. It runs at about 100 frames per second on Tav. Its speed on Gale has not been measured."],
+    [832, 190, 130, "video", "track.py", ["keeps only a lane that", "it can trust, or says off"], 0,
+        "Checks lane width, parallel lines and sudden jumps. It only uses past frames, so the same code can run live. It can follow a single line for up to 2 seconds."],
+    [1218, 190, 130, "video", "steer.py", ["the wheel angle we want,", "at most 6 degrees"], 0,
+        "Aims at a point 1.5 seconds ahead and turns that into a steering wheel angle. It assumes 55 mph all the time. A video can't show whether the car would stay in the lane. Here right is positive, while everything in rows 2 and 3 counts left as positive."],
+    [1218, 390, 120, "planned", "Live version", ["row 1 straight from the", "camera, with the real speed"], 1,
+        "Runs the camera, lanes.py, track.py and steer.py on Gale without a video file in between. It takes the speed from the car, flips the sign, and corrects for the few degrees that the car's angle reads when the wheel is straight."],
+    [832, 390, 120, "planned", "On and off", ["decides when it steers, and", "how the driver takes over"], 7,
+        "Not decided, and it needs road tests: what switches it on, what the brake does, and how the push gives way when the driver steers. It can't steer without a trusted lane."],
+    [60, 590, 140, "car", "Test tools", ["push.py, passthrough.py", "eps_check.py, eps_record.py"], 0,
+        "push.py adds a plain push. passthrough.py switches the driver's own push on. eps_check.py reads faults, and eps_record.py records the voltages that the steering computer sees."],
+    [446, 590, 140, "car", "hold.py", ["sends the push to the ESP", "about 35 times a second"], 0,
+        "The only program that talks to the ESP. The others write what they want into the file LEVELS, and this sends it. If it stops, the ESP drops our push."],
+    [832, 590, 140, "car", "hold_angle.py", ["wanted angle in, push out", "stops if the driver takes over"], 0,
+        "Turned the wheel to 10 degrees left, 10 right and back to the center, to within 1 degree in 2.4 to 3.6 seconds. Its Park check was added for the parked tests and has to go before a driving test, and it can't follow a moving target yet. It let go when the driver pushed by more than 2.5 Nm, with a small jerk."],
+    [1218, 590, 140, "car", "CAN adapter", ["real wheel angle, speed,", "push and faults, from the car"], 0,
+        "Sits behind the driver's seat, on a 3-foot lead from the OBD port, with a USB cable to the hub in the glove box. hold_angle.py only listens through it. The test tools also send requests that read values from the steering computer."],
+    [60, 850, 150, "car", "Torque sensor", ["feels the driver's hands", "red and green wires"], 0,
+        "Toyota's own. It has two signals that rest at 2.5 V and move in opposite directions, about 0.12 V per Nm. Each goes through resistors (3.3k and 6.8k) that scale it down for the ESP."],
+    [446, 850, 150, "car", "ESP32, esp_main.py", ["driver's push + our push", "ours is at most 2 Nm"], 2,
+        "Reads the sensor, adds our push, and creates both signals for the steering computer on D25 and D26. The driver's push arrives 1.5 to 3 ms late, and the steering feels normal. It is meant to switch the relays off if the sensor's signals stop making sense, which has not been tested."],
+    [832, 850, 150, "car", "Steering computer", ["believes the sum is the driver", "black and white wires"], 3,
+        "Toyota's own, unchanged. It checks that the two signals add up to 4.85 to 5.35 V. When they don't, it turns the power assist off, and the car has to be off for a while before it comes back."],
+    [1218, 850, 150, "car", "Motor and wheel", ["Toyota's own, unchanged"], 4,
+        "A 2 Nm push turns the parked wheel about 19 degrees. A driver holds it still with 2 Nm or less, because the motor backs off when the two pushes cancel out."],
+    [446, 1070, 100, "car", "Bypass relay", ["joins them if the ESP is gone"], 5,
+        "Connects the sensor straight to the steering computer whenever the ESP has no power or its program stops. A watchdog timer inside the ESP resets it within 50 ms when the program stops, and that releases the relays. In the parked car, a crash, a freeze and a pulled USB cable all went without a fault. It sits in the glove box with the ESP, so it can't help if a wire between the steering column and the glove box breaks."],
+]
+const ARROWS = [ // status, corner points, and optionally a label with its place
+    ["video", [[386, 255], [436, 255]]],
+    ["video", [[772, 255], [822, 255]]],
+    ["video", [[1158, 255], [1208, 255]]],
+    ["planned", [[1379, 324], [1379, 380]]],
+    ["planned", [[1214, 450], [1164, 450]]],
+    ["planned", [[993, 514], [993, 580]]],
+    ["planned", [[1379, 586], [1379, 520]], "speed, brake", 1393, 560],
+    ["car", [[386, 660], [436, 660]]],
+    ["car", [[828, 660], [778, 660]]],
+    ["car", [[1214, 660], [1164, 660]]],
+    ["car", [[667, 734], [667, 840]], "USB", 680, 794],
+    ["car", [[1092, 846], [1092, 790], [1379, 790], [1379, 740]], "OBD port", 1107, 780],
+    ["car", [[386, 925], [436, 925]]],
+    ["car", [[772, 925], [822, 925]]],
+    ["car", [[1158, 925], [1208, 925]]],
+    ["car", [[607, 1004], [607, 1060]], "D23", 621, 1042],
+    ["car", [[221, 1004], [221, 1120], [436, 1120]]],
+    ["car", [[772, 1120], [993, 1120], [993, 1010]]],
+]
+const DOUBTS = [ // in the order of their numbers
+    ["Delay.", "How fast lane detection runs on Gale, and how late the wheel reacts in total. Neither has been measured."],
+    ["ESP reliability.", "Its USB power dropped several times on 2026-12-28. Every 20 to 90 seconds one of its answers goes missing, and the cause is not known. The programs carry on when that happens."],
+    ["How long a fault lasts.", "4 minutes with the car off was too short, and 10 to 16 minutes was enough."],
+    ["Moving.", "The steering computer may help more or less at speed, and rolling tires resist less than parked ones. So the push that a real correction needs is unknown."],
+    ["Relay contacts.", "The driver's steering always runs through them. They are made for large currents and may become unreliable with ours, which is about 2.5 mA. They stay in for road use, and their resistance is measured over time."],
+    ["Push limit.", "The 2 Nm is a guess for the parked tests, and will probably change after driving tests. Only the ESP's program enforces it, and a wrong program could fake 5 to 6 Nm. A limit in hardware would prevent that, but makes it harder to change."],
+    ["Handing over.", "How the push should give way to the driver, and what the brake should do. A push that fades and comes back allows small corrections, but makes it less clear who is steering."],
+]
+const NEXT = [
+    "Find out why answers from the ESP go missing.",
+    "Drive in pass-through, without any added push.",
+    "Failures not tried yet: a sensor wire opens, and the ESP stops while the driver is turning the wheel.",
+    "The live version of lane detection on Gale, with its speed and delay measured.",
+    "hold_angle.py follows a moving target, and gets connected to the live version through the on and off logic.",
+    "Steering in an empty lot and on the road, to learn how much push and angle it needs, how far ahead to aim, and how handing over should work.",
+]
+
+const WIRING_NOTES = [
+    ["Where it sits.", "The ESP, the relays and a USB hub go in the glove box, with one cable from the hub to Gale. Five wires run there from the steering column: black, white, red, green and ground."],
+    ["Ground is wire 1,", "over its own wire from the splice. Never use the frame: a difference of about 90 mV between the two could turn the power assist off. Never connect both."],
+    ["Relay boards.", "Two AITRIP 3 V boards (relay JQC3F-03VDC-C). They switch on when IN is high, and both jumper caps on the board stay plugged in. The line from D23 to IN has no resistor, and none is needed. VCC goes to 3V3 and never to VIN, whose 5 V is too much for a 3 V coil."],
+    ["Check NC first.", "With the board unpowered, COM and NC should be connected. One picture in the seller's listing has NC and NO the wrong way round."],
+    ["3.3k and 6.8k.", "They scale the sensor's voltage down for the ESP. Much smaller ones would load the sensor too much when the ESP has no power."],
+    ["Never connect", "red or green straight to an ESP pin (they reach 4.7 V), COM to ground, or anything to wire 3."],
+    ["Relay contacts.", "Red to black and green to white, measured with the car off, shows whether the contacts are getting worse. An alternative is one signal relay with two switches and gold-plated contacts. As a bare part it also needs a 2N2222, a diode and 470 ohms."],
+]
+
+const NAMES = { car: "Worked in the parked car", video: "Works on recorded video only", planned: "Not built yet" }
+const map = document.getElementById("map"), about = document.getElementById("about")
+
+function draw(parent, tag, attributes, words = "") {
+    const element = document.createElementNS("http://www.w3.org/2000/svg", tag)
+    for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value)
+    element.textContent = words
+    return parent.appendChild(element)
+}
+
+function add(parent, tag, words, className = "") {
+    const element = document.createElement(tag)
+    element.textContent = words
+    element.className = className
+    return parent.appendChild(element)
+}
+
+function show(part, [, , , status, title, , doubt, words]) {
+    document.querySelector(".chosen")?.classList.remove("chosen")
+    part.classList.add("chosen")
+    about.style.borderColor = `var(--${status})`
+    about.replaceChildren()
+    add(about, "h3", title)
+    add(about, "p", NAMES[status], status)
+    add(about, "p", words)
+    if (doubt) add(about, "p", `Open question ${doubt}: ${DOUBTS[doubt - 1].join(" ")}`, "doubt")
+}
+
+for (const status of Object.keys(NAMES)) {
+    const marker = draw(map, "marker", { id: status, viewBox: "0 0 10 10", refX: 7, refY: 5, markerWidth: 4.5, markerHeight: 4.5, orient: "auto", class: status })
+    draw(marker, "path", { d: "M0,0 L10,5 L0,10 z", fill: "currentColor" })
+}
+for (const [y, words] of ROWS) draw(map, "text", { x: 60, y, class: "row" }, words)
+for (const [status, points, words, x, y] of ARROWS) {
+    draw(map, "path", { d: "M" + points.join(" L"), class: `arrow ${status}`, "marker-end": `url(#${status})` })
+    if (words) draw(map, "text", { x, y, class: `label ${status}` }, words)
+}
+const parts = BOXES.map(box => {
+    const [x, y, height, status, title, lines, doubt] = box
+    const part = draw(map, "g", { class: `part ${status}`, tabindex: 0, role: "button", "aria-label": `${title}: ${NAMES[status]}` })
+    draw(part, "rect", { x, y, width: WIDTH, height, rx: 12 })
+    const top = y + height / 2 - 13 * lines.length + 8
+    draw(part, "text", { x: x + WIDTH / 2, y: top, class: "title" }, title)
+    lines.forEach((words, i) => draw(part, "text", { x: x + WIDTH / 2, y: top + 30 + 26 * i, class: "words" }, words))
+    if (doubt) {
+        draw(part, "circle", { cx: x, cy: y, r: 17, fill: "var(--doubt)" })
+        draw(part, "text", { x, y: y + 7, class: "number" }, doubt)
+    }
+    part.onclick = () => show(part, box)
+    part.onkeydown = event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); show(part, box) } }
+    return part
+})
+document.getElementById("updated").textContent = UPDATED
+for (const [head, words] of DOUBTS) {
+    const item = add(document.getElementById("doubts"), "li", "")
+    add(item, "b", head + " ")
+    add(item, "span", words, "dim")
+}
+for (const words of NEXT) add(document.getElementById("next"), "li", words)
+show(parts[11], BOXES[11])
+
+// The wiring diagram. Later wires are drawn over earlier ones, with a gap where they cross.
+const wiring = document.getElementById("wiring")
+const RED = "#ff5a52", GREEN = "#4fc964", WHITE = "#ffffff", BLACK = "#000000", GRAY = "#7d8896", ORANGE = "#c792ea"
+
+function wire(color, ...points) {
+    const d = "M" + points.join(" L")
+    draw(wiring, "path", { d, class: "casing" })
+    if (color === BLACK) draw(wiring, "path", { d, class: "wire", style: "stroke: #a3adba; stroke-width: 8" })
+    draw(wiring, "path", { d, class: "wire", stroke: color })
+}
+function dot(x, y, color) { draw(wiring, "circle", { cx: x, cy: y, r: 8, fill: color }) }
+function note(x, y, words, className = "", anchor = "start") { draw(wiring, "text", { x, y, class: className, "text-anchor": anchor }, words) }
+function body(x, y, width, height, status = "") { draw(wiring, "rect", { x, y, width, height, rx: 8, class: `body ${status}` }) }
+function ground(x, y, status = "") { draw(wiring, "path", { d: `M${x},${y - 14} V${y} M${x - 18},${y} H${x + 18} M${x - 11},${y + 8} H${x + 11} M${x - 4},${y + 16} H${x + 4}`, class: `symbol ${status}` }) }
+
+wire(GRAY, [270, 95], [1290, 95])
+wire(GRAY, [270, 140], [1290, 140])
+wire(GRAY, [270, 600], [1290, 600])
+note(290, 86, "wire 3: sensor power, about 9 V, not touched", "small")
+note(290, 131, "wire 5: 3.36 V reference, not touched", "small")
+note(1110, 591, "wire 1: ground", "small")
+wire(RED, [270, 225], [950, 225])
+wire(GREEN, [270, 400], [640, 400])
+note(430, 215, "red (wire 2?)")
+note(430, 390, "green (wire 7?)")
+wire(BLACK, [1190, 255], [1290, 255])
+wire(WHITE, [880, 430], [1290, 430])
+note(1280, 240, "black", "", "end")
+note(1280, 418, "white", "", "end")
+
+// Reading the sensor. The 6.8k resistors go outward, green to the left and red to the right.
+for (const [x, y, color, side] of [[346, 400, GREEN, -1], [408, 225, RED, 1]]) {
+    wire(color, [x, y], [x, 895])
+    dot(x, y, color)
+    wire(color, [x, 770], [x + 110 * side, 770], [x + 110 * side, 788])
+    dot(x, 770, color)
+    body(x - 15, 640, 30, 80)
+    note(x + 24 * side, 687, "3.3k", "value", side > 0 ? "start" : "end")
+    body(x + 57 * side - 33, 755, 66, 30)
+    note(x + 57 * side, 743, "6.8k", "value", "middle")
+    ground(x + 110 * side, 800)
+}
+
+// From the ESP to the boards
+wire(ORANGE, [680, 520], [680, 680], [1110, 680], [1110, 1130], [1028, 1130], [1028, 1075])
+wire(ORANGE, [990, 345], [990, 680])
+wire(ORANGE, [1070, 345], [1070, 720], [760, 720])
+wire(ORANGE, [760, 520], [760, 845], [85, 845], [85, 1130], [160, 1130], [160, 1075])
+wire(ORANGE, [640, 460], [594, 460], [594, 895])
+wire(ORANGE, [950, 285], [920, 285], [920, 790], [656, 790], [656, 895])
+wire(GRAY, [966, 895], [966, 600])
+dot(966, 600, GRAY)
+for (const [x, y] of [[990, 680], [760, 720]]) dot(x, y, ORANGE)
+
+// The relay boards, with the contacts at rest
+for (const [name, x, y] of [["Relay board 1", 640, 370], ["Relay board 2", 950, 195]]) {
+    body(x, y, 240, 150)
+    draw(wiring, "path", { d: `M${x},${y + 30} H${x + 82} M${x},${y + 90} H${x + 82} M${x + 240},${y + 60} H${x + 170} L${x + 88},${y + 33}`, class: "symbol", style: "stroke-width: 4" })
+    for (const [right, down] of [[82, 30], [82, 90], [170, 60]]) dot(x + right, y + down, "var(--text)")
+    note(x + 120, y - 10, name, "value", "middle")
+    note(x + 12, y + 21, "NC", "small")
+    note(x + 12, y + 81, "NO", "small")
+    note(x + 230, y + 51, "COM", "small", "end")
+    note(x + 40, y + 138, "VCC", "small", "middle")
+    note(x + 120, y + 138, "IN", "small", "middle")
+    note(x + 200, y + 138, "GND", "small", "middle")
+    ground(x + 200, y + 166)
+}
+
+// The ESP32 seen from its pin side, which mirrors the printed labels: antenna left, USB right
+draw(wiring, "rect", { x: 120, y: 870, width: 950, height: 230, rx: 12, class: "body car" })
+body(1070, 955, 24, 60)
+const USED = { D34: GREEN, D35: RED, D25: ORANGE, D26: ORANGE, D23: ORANGE, "3V3": ORANGE, GND: GRAY }
+for (const [names, y, labelY] of [["EN VP VN D34 D35 D32 D33 D25 D26 D27 D14 D12 D13 GND VIN", 895, 931], ["D23 D22 TX0 RX0 D21 D19 D18 D5 TX2 RX2 D4 D2 D15 GND 3V3", 1075, 1051]]) {
+    for (const [i, name] of names.split(" ").entries()) {
+        const x = 160 + 62 * i, used = USED[name] && !(name === "GND" && y === 1075)
+        draw(wiring, "rect", { x: x - 9, y: y - 9, width: 18, height: 18, rx: 3, fill: used ? USED[name] : "var(--back)", stroke: used ? "none" : "var(--dim)", "stroke-width": 2 })
+        note(x, labelY, name, used ? "pin" : "small", "middle")
+    }
+}
+note(595, 978, "ESP32, pins toward you", "title", "middle")
+note(595, 1006, "The printed labels face away. Antenna on the left, USB on the right.", "small", "middle")
+note(190, 1132, "Every ground symbol goes to the ESP's GND.", "small")
+
+// What a board looks like from above
+note(1335, 790, "A relay board from above", "value", "middle")
+body(1150, 805, 370, 200)
+for (const [i, name] of ["NO", "COM", "NC"].entries()) {
+    body(1160, 825 + 45 * i, 34, 34)
+    note(1202, 848 + 45 * i, name, "small")
+}
+body(1255, 825, 95, 124)
+note(1302, 893, "relay", "small", "middle")
+for (const y of [822, 922]) body(1375, y, 44, 26)
+note(1397, 892, "jumpers", "small", "middle")
+for (const [i, name] of ["GND", "IN", "VCC"].entries()) {
+    body(1476, 825 + 45 * i, 34, 34)
+    note(1470, 848 + 45 * i, name, "small", "end")
+}
+for (const [x, title, lines] of [[40, "Torque sensor", ["on the steering", "column"]], [1290, "Steering computer", ["loads each signal", "with about 1k"]]]) {
+    draw(wiring, "rect", { x, y: 60, width: 230, height: 570, rx: 12, class: "body", style: "color: #7d8896" })
+    note(x + 115, 320, title, "title", "middle")
+    lines.forEach((words, i) => note(x + 115, 350 + 26 * i, words, "words", "middle"))
+}
+for (const [head, words] of WIRING_NOTES) {
+    const item = add(document.getElementById("wiring-notes"), "li", "")
+    add(item, "b", head + " ")
+    add(item, "span", words, "dim")
+}
+</script>
+</html>

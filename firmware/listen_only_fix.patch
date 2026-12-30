@@ -1,0 +1,24 @@
+diff --git a/src/can.c b/src/can.c
+index 456c375..9bf5a16 100644
+--- a/src/can.c
++++ b/src/can.c
+@@ -89,7 +89,6 @@ void can_enable(void)
+ 
+ 
+     	//can_handle.Init.Prescaler = prescaler;
+-    	can_handle.Init.Mode = FDCAN_MODE_NORMAL;
+     	can_handle.Init.AutoRetransmission = can_autoretransmit;
+         can_handle.Init.TransmitPause = DISABLE; // emz
+         can_handle.Init.ProtocolException = DISABLE; // emz
+diff --git a/src/slcan.c b/src/slcan.c
+index 4cdf4c0..72edfb4 100644
+--- a/src/slcan.c
++++ b/src/slcan.c
+@@ -6,6 +6,7 @@
+ #include <string.h>
+ #include "can.h"
+ #include "error.h"
++#include "printf.h"
+ #include "slcan.h"
+ #include "usbd_cdc_if.h"
+ 

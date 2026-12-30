@@ -1,8 +1,13 @@
 # RAV4 lane keeping
 
-A webcam finds the lane, and a servo turns the steering wheel by a few degrees to stay in it. The car is a 2014 RAV4 and the target is mostly straight roads. The driver keeps their hands on the wheel. The older version, for another car, is `ekhadley/car` on GitHub: yellow color threshold plus PID.
+A webcam finds the lane, and the car's own power steering motor turns the wheel by a few degrees to stay in it. The car is a 2015 RAV4 LE (FWD, built in Japan) and the target is mostly straight roads. The goal is hands-off lane keeping: the driver watches the road, keeps their hands off the wheel, and takes over when needed. The older version, for another car, is `ekhadley/car` on GitHub: yellow color threshold plus PID.
 
-Status on 2026-12-22: everything runs offline on one recorded drive. **Nothing is connected to the car**, and nothing runs live yet.
+Status on 2026-12-29: **two halves work, and they are not connected.**
+
+- **Seeing the lane** works on recorded video, and calculates a wheel angle for each frame. Nothing runs live.
+- **Steering** works in the parked car: software turns the wheel to an angle and holds it, with normal power assist for the driver, and the steering goes back to stock by itself when the electronics fail. See `notes/power_steering_computer.md`. The car has never moved with it connected.
+
+[`notes/steering_system.html`](notes/steering_system.html) shows how the parts of the planned system fit together, how far each one is, and what is still open. It is a living document: update it once something is solid, not during testing.
 
 ## Pipeline
 
@@ -13,13 +18,13 @@ Status on 2026-12-22: everything runs offline on one recorded drive. **Nothing i
 | Detect | `python lanes.py data/DRIVE.mkv` | `DRIVE.res18.json`, raw points of the two lines. About 100 frames/s on Tav |
 | Clean | `python track.py data/DRIVE.res18.json` | `DRIVE.res18-clean.json`, a trusted lane or "off" for each frame |
 | Steer | `python steer.py data/DRIVE.res18-clean.json` | adds the wheel angle to that file. Rerun it after every `track.py` |
-| Watch | `job start servo-viewer -- .venv/bin/python viewer.py` | http://tav:7440, and `/label` for labeling |
+| Watch | `job start car-viewer -- .venv/bin/python viewer.py` | http://tav:7440, and `/label` for labeling |
 
 Use the python in `.venv`. The docstring at the top of each script describes its method and its output.
 
 - **Detector:** Ultra-Fast-Lane-Detection v2 with TuSimple weights, in `models/`, from [PINTO_model_zoo entry 324](https://github.com/PINTO0309/PINTO_model_zoo/tree/main/324_Ultra-Fast-Lane-Detection-v2) (its `download.sh`). It sees a crop of the frame (`VIEW` in `lanes.py`) that matches its training videos. With the full frame, the left line is badly wrong.
 - **Cleanup:** fits a smooth line to each side, then checks lane width, parallel lines and sudden jumps. It can follow one line for up to 2 seconds. It only uses the past, so it can run live.
-- **Steering:** pure pursuit, aiming 1.5 seconds ahead, limited to ±6 degrees at the wheel.
+- **Steering:** pure pursuit, aiming 1.5 seconds ahead, limited to ±6 degrees at the wheel and 20 degrees per second. All three are Claude's guesses, not tuned on a car.
 
 Git holds the code, the labels with their pictures, and the viewer's marks. Drive videos, detections, models and figures are not in it: the first drive's video exists only on Tav (`data/`) and Gale (`~/lanecam/`).
 
@@ -56,7 +61,7 @@ With 0 wrong in 69, the true rate could still be about 4%. Two labels of the sam
 |---|---|---|
 | Lens height | 1.52 m, from assuming a 12 ft lane | tape measure |
 | Lens distance from the car's centerline | unknown; it aims for the usual 30 cm right of the lane center | tape measure |
-| Speed | 55 mph all the time | CAN |
+| Speed | 55 mph all the time | CAN message `0x0B4`, already logged while driving on 2026-12-25 |
 | Steering ratio, understeer | 16, 3 degrees per g | CAN, from normal driving |
 | Focal length | 907 px | calibrate the camera |
 
@@ -65,16 +70,19 @@ With 0 wrong in 69, the true rate could still be about 4%. Two labels of the sam
 ## Hardware
 
 - **Camera:** Logitech "1080P Pro Stream", taped behind the mirror. It needs a rigid mount. Current aim: horizon 54% of the way down the picture, far end of the road 55% across.
-- **Servo:** Redcat RER11856, listed by one retailer at 25 kg·cm at 6.8 V. Probably marginal at 1:1, so gear it down about 3:1. No mount yet.
-- **Microcontroller:** any of the spare Arduinos or ESPs. Not chosen.
-- **CAN adapter:** planned, a CANable 2.0 on the OBD port with its termination off, used in listen-only mode. Steering angle should be message `0x025`, 500 kbit/s. That is known for the 2017 RAV4 and unconfirmed for the 2014.
+- **Steering:** an ESP32 between the torque sensor and the power steering computer. Wiring and use are in `notes/power_steering_computer.md`.
+- **CAN adapter:** an MKS CANable V2.0 Pro, with patched firmware because the seller's ignores listen-only mode. It goes on the OBD port with its termination off, in listen-only mode while driving. Wiring and firmware are in `notes/power_steering_computer.md`. On Gale, `python canlog.py` in `~/lanecam` records, and `python probe_lka.py` is the parked test of the power steering computer, which sends to the car. Both need `can_adapter.py` next to them. Steering angle, driver torque, pedals, gear and blinkers were read from the parked car on 2026-12-24.
 
 ## Next
 
-1. Small simulator with a basic car model and delay, to choose the look-ahead time and check for weaving.
-2. Fix the known problems above.
-3. Live version on Gale: measure speed and total delay, and catch the stuck exposure.
-4. Logging drive on another day with CAN, steering calculated but not connected. Label some of it as a fresh test.
-5. Slow trim for wind and road slope. It needs a car that reacts, so it starts in the simulator.
+The steering hardware has its own list, in `notes/power_steering_computer.md`. On the software side:
 
-Before it ever moves the wheel: clear of the airbag, a linkage that slips when the driver turns the wheel, physical stops, power cut by the brake and when the laptop stops responding, a check for the power steering recall (NHTSA 15V144), and a first try in an empty lot.
+1. **A live version on Gale:** camera to wheel angle, without a video file in between. Measure frames per second and the total delay, and catch the stuck exposure.
+2. **Connect it to the steering.** `steer.py` counts right as positive, while `push.py`, `hold_angle.py` and the car count left as positive. The car's angle also reads a few degrees off when the wheel is straight. `hold_angle.py` has to follow a moving target, and it only runs in Park, a check that was added for the parked tests.
+3. **Switching on and off, and handing over to the driver:** open. The options and what they cost are under "Open design questions" in `notes/power_steering_computer.md`.
+4. **Tune it in the car:** look-ahead time, limits, and whether it weaves.
+5. **Fix the known problems above**, and the guesses that need measuring.
+6. **A logging drive on another day** with CAN and calculated steering, not connected. Label some of it as a fresh test.
+7. Slow trim for wind and road slope. It needs a car that reacts, so it can only be tuned while driving.
+
+What can go wrong, and what hasn't been tested, is under "Risks" in `notes/power_steering_computer.md`.
