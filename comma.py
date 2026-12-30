@@ -39,6 +39,7 @@ T = 10 * (np.arange(33) / 32) ** 2
 SIZE = (512, 256)
 VIEWS = {"narrow": (910, 47.6), "wide": (455, 151.8)}   # focal length and horizon row of the two pictures that the model takes
 CAMERA = np.array([[track.FOCAL, 0, 640], [0, track.FOCAL, 360], [0, 0, 1.0]])
+ort.set_default_logger_severity(3)   # or it warns at each start that a small speedup is not possible
 STEER_DELAY = 0.2 + 0.075   # seconds from picture to effect. Guess for the car, plus what openpilot adds for the model
 WARM_UP = 2.0     # seconds of video before it may steer. The model looks back that far
 UNSURE = 0.2      # below this it is not sure that a line is there. The model steers without lines too, and openpilot itself never stops for that

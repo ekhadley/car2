@@ -128,8 +128,8 @@ def watch_camera(command):
     raise RuntimeError("the camera stopped")
 
 
-def play_video(path):
-    """Play a recorded drive in place of the camera, again from the start after its end. Paused, the same picture keeps coming, so everything else goes on as if the car stayed in that moment."""
+def play_video(path, parts):
+    """Play these parts of a recorded drive in place of the camera, again from the start after the last one. Paused, the same picture keeps coming, so everything else goes on as if the car stayed in that moment."""
     while True:
         wish, first = shared.video, None
         for jpeg in pictures(["ffmpeg", "-hide_banner", "-loglevel", "error", "-readrate", "1", "-readrate_initial_burst", "0", "-ss", str(wish["at"]), "-i", path, "-c", "copy", "-f", "mpjpeg", "-"]):
@@ -141,6 +141,8 @@ def play_video(path):
                     print(json.dumps(wish), file=shared.pretend.stdin, flush=True)
             shared.position = wish["at"] + time.time() - first
             show(jpeg, cut)
+            if (following := recordings.playable(parts, shared.position)) != shared.position:
+                shared.video = {"at": following, "paused": False}
             while wish["paused"] and shared.video is wish:
                 time.sleep(0.04)
                 show(jpeg, cut)
@@ -148,7 +150,7 @@ def play_video(path):
             if shared.camera.wait() != 0:
                 raise RuntimeError("the camera stopped")
             assert first or wish["at"] > 0, f"no pictures in {path}"
-            shared.video = {"at": 0.0, "paused": False}
+            shared.video = {"at": parts[0][0], "paused": False}
         shared.camera.kill()
         shared.camera.wait()
 
@@ -273,6 +275,7 @@ class Dashboard(BaseHTTPRequestHandler):
             shared.model = body["model"]
         elif self.path == "/video":      # {"at": seconds} or {"paused": true or false}
             wish = {"at": shared.position, "paused": shared.video["paused"]} | body
+            wish["at"] = recordings.playable(source["parts"], wish["at"])
             shared.position = wish["at"]
             shared.video = wish
         else:
@@ -445,7 +448,8 @@ if __name__ == "__main__":
     source = {"test": args.test, "drives": recordings.drives()}
     if args.test:
         pretend(args)
-        source["length"] = recordings.length(args.video)
+        source |= {"length": recordings.length(args.video), "parts": recordings.parts(Path(args.video))}
+        args.at = recordings.playable(source["parts"], args.at)
     shared.video = {"at": args.at, "paused": False}
     parts = args.only.split(",")
     assert set(parts) <= {"camera", "car", "esp"} and ("esp" not in parts or "car" in parts), "esp needs car"
@@ -461,7 +465,7 @@ if __name__ == "__main__":
             lane_log = open(DATA / f"drive_{name}.lanes.jsonl", "w") if args.record else None
             if args.record:
                 (DATA / f"drive_{name}.aim.json").write_text(Path(args.aim).read_text())   # for playing this drive later
-            guarded(lambda: play_video(args.video) if args.video else watch_camera(command))
+            guarded(lambda: play_video(args.video, source.get("parts") or [[0, float("inf")]]) if args.video else watch_camera(command))
             guarded(lambda: look_at_road(args.shift, lane_log))
         control(args, parts, name)
     except KeyboardInterrupt:

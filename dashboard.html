@@ -19,7 +19,9 @@ main { height: 100%; padding: 10px; display: grid; gap: 10px; grid-template: aut
 #view { grid-area: 2 / 2; display: grid; gap: 10px; grid-template-rows: minmax(0, 1fr) auto auto; min-height: 0; }
 #recorded { position: absolute; bottom: 12px; left: 12px; background: var(--wait); color: #0d0f13; font-weight: 700; border-radius: 8px; padding: 4px 12px; }
 #player { display: flex; align-items: center; gap: 10px; padding: 8px 14px; }
-#player input { flex: 1; width: 0; min-width: 0; accent-color: var(--wait); }
+#place { flex: 1; min-width: 0; }
+#player input { display: block; width: 100%; margin: 0; accent-color: var(--wait); }
+#parts { height: 4px; margin: 5px 7px 0; border-radius: 2px; }
 #play { width: 84px; }
 select { width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 10px; font: inherit; }
 #source-note { margin-top: 8px; }
@@ -54,7 +56,7 @@ summary { color: var(--dim); font-size: 13px; cursor: pointer; }
     body { height: auto; } main { display: flex; flex-direction: column; height: auto; }
     #top { display: contents; } #error { margin: 0; }
     #banner { flex-wrap: wrap; gap: 8px 18px; position: sticky; top: 0; z-index: 1; } #state { font-size: 30px; } #why { font-size: 17px; flex-basis: 100%; order: 9; } #why:empty { display: none; }
-    #player { flex-wrap: wrap; } #player input { order: -1; flex: 1 0 100%; } #time { flex: 1; text-align: right; }
+    #player { flex-wrap: wrap; } #place { order: -1; flex: 1 0 100%; } #time { flex: 1; text-align: right; }
     #stage { aspect-ratio: 16 / 9; } #view { display: contents; } #charts { grid-template-columns: 1fr; order: 3; } #side { overflow: visible; }
 }
 </style>
@@ -72,7 +74,7 @@ summary { color: var(--dim); font-size: 13px; cursor: pointer; }
     </div>
     <div id="view">
         <div id="stage"><img id="picture" alt=""><canvas id="overlay"></canvas><div id="recorded" hidden>Recorded drive</div></div>
-        <div class="panel" id="player" hidden><button id="play"></button><button data-skip="-10">−10 s</button><input type="range" id="position" min="0" step="0.1" aria-label="Place in the drive"><button data-skip="10">+10 s</button><span id="time"></span></div>
+        <div class="panel" id="player" hidden><button id="play"></button><button data-skip="-10">−10 s</button><div id="place"><input type="range" id="position" min="0" step="0.1" aria-label="Place in the drive"><div id="parts" title="Only the bright parts are played"></div></div><button data-skip="10">+10 s</button><span id="time"></span></div>
         <div id="charts">
             <div class="panel"><h2>Wheel angle, left is up: <span style="color:var(--wanted)">wanted</span>, <span style="color:var(--actual)">real</span></h2><canvas id="angles"></canvas></div>
             <div class="panel"><h2>Push in Nm, left is up: <span style="color:var(--ours)">ours</span>, <span style="color:var(--hands)">your hands</span></h2><canvas id="pushes"></canvas></div>
@@ -164,6 +166,9 @@ function showSource(next) {
         $("source-note").textContent = !next.test ? "The real camera, car and ESP" : "Nothing here reaches the real car." + (drive.car ? "" : " This drive has no messages from the car, so the speed is made up: 60 mph.")
         $("recorded").hidden = $("player").hidden = !next.test
         history = []
+        const stops = (next.parts ?? []).flatMap(([a, b]) => [[a, "var(--line)"], [a, "var(--wait)"], [b, "var(--wait)"], [b, "var(--line)"]])
+        $("parts").style.background = `linear-gradient(90deg, ${["var(--line) 0%", ...stops.map(([at, color]) => `${color} ${100 * at / next.length}%`), "var(--line) 100%"].join(", ")})`
+        $("parts").hidden = next.parts?.length === 1
     }
     source = next
     if (!source.test) return

@@ -289,9 +289,12 @@ def replay_scrubs(run):
     run.until(lambda s: s["source"]["position"] == 100.0 and s["speed"] != after["speed"])
     run.post("/video", paused=False)
     run.until(lambda s: s["source"]["position"] > 101.5, 4)
-    run.post("/video", at=run.state()["source"]["length"] - 1)   # past its end it starts again
-    run.until(lambda s: 0 < s["source"]["position"] < 5, 5)
-    run.until(lambda s: s["speed"] < 5 and not s["missing"])
+    parts = run.state()["source"]["parts"]
+    for (_, end), (start, _) in zip(parts, parts[1:] + parts[:1]):   # it skips what is left out, and starts again after the last part
+        run.post("/video", at=end - 1)
+        run.until(lambda s: start <= s["source"]["position"] < start + 2 and not s["missing"], 5)
+    run.post("/video", at=parts[0][1] + 5)
+    run.until(lambda s: parts[1][0] <= s["source"]["position"] < parts[1][0] + 2)
 
 
 def replay_switches_source(run):
