@@ -25,7 +25,6 @@ MAX_LATERAL = 1.0      # m/s^2 of sideways acceleration, which is 6 degrees at t
 MAX_ANGLE = 15         # degrees at the steering wheel, at any speed
 MAX_RATE = 20          # degrees per second
 SMOOTH_TIME = 0.2      # seconds, evens out jitter
-HOLD_TIME = 0.3        # seconds without a lane that it bridges with the last angle
 CENTER_TIME = 60       # seconds, how slowly the straight-ahead direction follows the average road direction
 
 
@@ -44,18 +43,14 @@ class Controller:
         self.center = CENTER_X   # image column straight ahead of the car; learned, so a slightly turned camera does not cause a pull
         self.offset = USUAL_OFFSET
         self.angle, self.t = 0.0, None
-        self.aim, self.seen = None, None   # the last aim point, and when there was a lane
 
     def update(self, t, lane, speed):
         """lane is Tracker.lane, or None when off. Returns the wheel angle and the aim point in pixels, or None when off."""
         dt = 0 if self.t is None else min(t - self.t, 0.2)
         self.t = t
         if lane is None:
-            if self.seen is not None and t - self.seen < HOLD_TIME:
-                return self.angle, self.aim
-            self.angle, self.seen = 0.0, None
+            self.angle = 0.0
             return None
-        self.seen = t
         middle = (lane[0] + lane[1]) / 2
         self.center += (middle[0] - self.center) * dt / CENTER_TIME
         distance = LOOK_AHEAD * speed
@@ -65,8 +60,7 @@ class Controller:
         wanted = np.clip(wheel_angle(2 * sideways / distance ** 2, speed), -most_angle(speed), most_angle(speed))
         change = (wanted - self.angle) * dt / (SMOOTH_TIME + dt)
         self.angle += float(np.clip(change, -MAX_RATE * dt, MAX_RATE * dt))
-        self.aim = (x, row)
-        return self.angle, self.aim
+        return self.angle, (x, row)
 
 
 if __name__ == "__main__":

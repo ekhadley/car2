@@ -66,7 +66,7 @@ if __name__ == "__main__":
         image = cv2.imread(f"data/labels/{f['image']}")
         verdicts = judge(raw, i, label)[0], judge(clean, i, label)[0]
         title = next(title for title, test in SECTIONS if test(*verdicts))
-        note = {"both": "both lines", "left": "following the left line", "right": "following the right line", "off": "off"}[clean["state"][i]] + (f": {clean['reason'][i]}" if clean["reason"][i] else "")
+        note = {"both": "both lines", "left": "following the left line", "right": "following the right line", "hold": "keeping the last lane", "off": "off"}[clean["state"][i]] + (f": {clean['reason'][i]}" if clean["reason"][i] else "")
         lane = "" if label["left"]["points"] or label["right"]["points"] else " · you marked no lane here"
         cards[title].append(f'<div class="card"><div>{int(f["t"] // 60)}:{f["t"] % 60:04.1f} · {f["group"]}{lane}</div><div class="pair"><div><img src="data:image/jpeg;base64,{picture(image, raw, i, label, True)}">raw: <b class="{verdicts[0]}">{verdicts[0]}</b></div><div><img src="data:image/jpeg;base64,{picture(image, clean, i, label, False)}">cleaned: <b class="{verdicts[1]}">{verdicts[1]}</b> <span class="off">({note})</span></div></div></div>')
     body = "".join(f'<h2>{title} <span>({len(c)})</span></h2><div class="grid">{"".join(c)}</div>' for title, c in cards.items() if c)

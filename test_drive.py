@@ -226,8 +226,14 @@ def driving_camera_freezes(run):
     run.on("lane", hands="fade", brake="keep")
     run.until(lambda s: s["state"] == "steering", 10)
     subprocess.run(["pkill", "-STOP", "-P", str(run.process.pid), "-x", "ffmpeg"], check=True)
-    took = run.until(lambda s: s["state"] == "waiting" and s["push"] == 0, 2)
-    print(f"    the push was gone after {took:.2f} s")
+    run.until(lambda s: s["state"] == "waiting", 2)
+    start, pushes = time.monotonic(), []
+    while not pushes or pushes[-1] != 0:
+        assert time.monotonic() - start < 2, "the push stayed on"
+        pushes.append(run.push())
+        time.sleep(0.02)
+    assert max(abs(a - b) for a, b in zip(pushes, pushes[1:])) < 0.3, "it should fade"
+    print(f"    the push faded from {pushes[0]:+.2f} Nm to 0 in {time.monotonic() - start:.2f} s after it noticed")
     subprocess.run(["pkill", "-CONT", "-P", str(run.process.pid), "-x", "ffmpeg"], check=True)
 
 

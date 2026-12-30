@@ -15,6 +15,7 @@ On Gale, in `~/wgmn/car`: `.venv/bin/python drive.py`, then open http://localhos
 
 - **Modes:** Off (relays off), Pass through, and Follow lane. The cruise control main switch also starts and ends lane following. Two test modes hold an angle or push with a fixed torque, also while parked.
 - **What it does when you steer or brake** can be switched on the page, because it isn't decided yet: give way and come back, or stop; go on, or wait.
+- **When the lines are bad**, the page shows the points that the network gave in red, says what is wrong (missing, ragged, jumped, or not fitting the other line), and draws the line that it assumes dashed. While steering, it beeps after 1 second without both lines. When it loses the lane, the push fades over 0.7 seconds instead of ending at once, so that the wheel doesn't spring back in a curve. That also means it steers without seeing the lane for up to 1.7 seconds.
 - **In pass-through it still shows the angle that it would steer to**, next to the real one. That compares it with the driver without letting it steer.
 - **At the desk:** `python drive.py --test drive_2026-12-25_09-47-08 --at 440` plays a recorded drive, with a pretend car and ESP. "Source" on the page switches between the recorded drives and the real camera and car, and the bar under the picture pauses and moves the recording. The menu lists the drives in `data/` that have a `DRIVE.aim.json`, which `drive.py` writes with each recording. For any other drive, `calibrate.py --old` writes it.
 - **After the camera was moved:** record a few minutes of straight road, then `python calibrate.py data/DRIVE.mkv --start S --end S`. In the drive of 2026-12-25 the camera pointed 14 pixels to the side, and the wanted angle was wrong by 2 to 3 degrees until that was corrected.
@@ -46,7 +47,7 @@ On Gale, in `~/wgmn/car`: `.venv/bin/python drive.py`, then open http://localhos
 Use the python in `.venv`. The docstring at the top of each script describes its method and its output.
 
 - **Detector:** Ultra-Fast-Lane-Detection v2 with TuSimple weights, in `models/`, from [PINTO_model_zoo entry 324](https://github.com/PINTO0309/PINTO_model_zoo/tree/main/324_Ultra-Fast-Lane-Detection-v2) (its `download.sh`). It sees a crop of the frame (`VIEW` in `lanes.py`) that matches its training videos. With the full frame, the left line is badly wrong.
-- **Cleanup:** fits a smooth line to each side, then checks lane width, parallel lines and sudden jumps. It can follow one line for up to 2 seconds. It only uses the past, so it can run live.
+- **Cleanup:** fits a smooth line to each side, then checks lane width, parallel lines and sudden jumps. It can follow one line for up to 4 seconds, or 2 when both are clear but disagree, and keeps the last lane for up to 1 second when it sees neither. Those limits come from hiding lines in the four drives, see the comments in `track.py`. It only uses the past, so it can run live.
 - **Steering:** pure pursuit, aiming 1.5 seconds ahead, limited to 1 m/s² of sideways acceleration (6 degrees at the wheel at 55 mph), 15 degrees and 20 degrees per second. All are Claude's guesses, not tuned on a car.
 
 Git holds the code, the labels with their pictures, and the viewer's marks. Drive videos, detections, models and figures are not in it: the first drive's video exists only on Tav (`data/`) and Gale (`~/lanecam/`).
@@ -63,17 +64,17 @@ Tune split, frames right / WRONG / off:
 
 | | Raw `res18` | Cleaned |
 |---|---|---|
-| Random highway (35) | 35 / 0 / 0 | 33 / 0 / 2 |
-| Hard frames (34) | 8 / 20 / 6 | 18 / 0 / 16 |
+| Random highway (35) | 35 / 0 / 0 | 34 / 0 / 1 |
+| Hard frames (34) | 8 / 20 / 6 | 20 / 2 / 12 |
 
-With 0 wrong in 69, the true rate could still be about 4%. Two labels of the same line are typically 1 cm apart. The larger `res34` model is not clearly better.
+The two wrong ones, at 4:32 and 17:26, are where the right edge leads away at a junction. With 0 wrong in the 35 random ones, the true rate could still be about 10%. Two labels of the same line are typically 1 cm apart. The larger `res34` model is not clearly better.
 
 ## Known problems
 
 - **Auto exposure gets stuck at its darkest value.** The first drive is dark and purple from 11 to 29 minutes. Resetting it by hand works: `v4l2-ctl -c auto_exposure=1`, set `exposure_time_absolute`, then `auto_exposure=3`. The cause is unknown. The dashboard warns when the picture is very dark.
 - **Rain:** in samples of the wet drive of 2026-12-23, 13:27, the lane was trusted in about 20% of the frames, against 85% that morning.
 - **Slow to switch on:** one bad frame restarts the half-second wait.
-- **One-line mode is the riskiest part.** From a cold start it was once about 40 cm off, at 4:32.
+- **One-line mode is the riskiest part.** Where the road widens at a side road, it can follow the edge that leads away: more than 30 cm off at 4:32 and 17:26 of the first drive. Stopping sooner when the lines disagree was tried: it doubled to quadrupled the dropouts and did not reliably prevent these.
 - **A camera turned sideways is not detected.** A 2 degree tilt is.
 - **The model's own confidence is useless:** it barely drops when a line is wrong.
 - OpenCV seeking by time in the mkv is off by up to a few tenths of a second. Read frames by packet position, as `pick_frames.py` does.

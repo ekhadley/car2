@@ -52,9 +52,10 @@ HERE = Path(__file__).parent
 DATA = HERE / "data"
 PORT = 7441
 PERIOD = 0.02
+UNCLEAR = 1.0         # seconds without both lines after which it warns while steering, before it has to stop
 MOST_LANE_AGE = 0.4   # seconds since the camera took the picture that the wanted angle comes from. Usual is about 0.1
 ROWS = np.array([round(lanes.VIEW[1] + a * lanes.VIEW[3]) for a in lanes.ROW_ANCHORS[::2]], float)
-SOUNDS = {"steering": (660, 880), "stopped": (660, 440), "error": (330, 330, 330)}
+SOUNDS = {"steering": (660, 880), "unclear": (550, 550), "stopped": (660, 440), "error": (330, 330, 330)}
 
 
 class Shared:
@@ -187,6 +188,8 @@ def find_lanes(shift, log):
             "number": done, "t": taken, "shift": shift, "state": state, "reason": reason, "brightness": round(float(frame[::8, ::8].mean()), 1),
             "left_conf": round(found["left"][1], 3), "right_conf": round(found["right"][1], 3),
             **track.describe(tracker.lane, ROWS),
+            "raw": {side: [-1 if np.isnan(x) else round(float(x)) for x in found[side][0][::2]] for side in ("left", "right")}, "problems": {side: steady.value for side, steady in tracker.problems.items()},
+            "unclear": None if tracker.lane is None else round(taken - tracker.last_both, 2),   # seconds without both lines
             "steer": None if steering is None else round(steering[0], 2), "aim": None if steering is None else [round(float(v), 1) for v in steering[1]], "ahead": round(float(controller.center), 1),
             "delay": round(time.time() - taken, 3), "rate": round((len(times) - 1) / (times[-1] - times[0]), 1) if len(times) > 1 else 0,
         }
@@ -306,7 +309,7 @@ def control(args, parts, name):
         log = csv.writer(open(DATA / f"drive_{name}.control.csv", "w", buffering=1 << 14))
         log.writerow("time mode state share wanted target angle speed asked push hands seen assist esp black white red green slowest brake blinker gear lane_age".split())
     before, last_state, cruise, uptime = time.monotonic(), pilot.state, None, 0
-    next_tick, longest, shown = before, 0.0, 0.0
+    next_tick, longest, shown, warned = before, 0.0, 0.0, -1e9
     try:
         while True:
             next_tick = max(next_tick + PERIOD, time.monotonic())
@@ -359,6 +362,11 @@ def control(args, parts, name):
                     if "steering" in (pilot.state, last_state) and pilot.state != "driver" and last_state != "driver":
                         play("steering" if pilot.state == "steering" else "stopped", args)
                     last_state = pilot.state
+                if pilot.mode == "lane" and pilot.state == "steering" and (seen["unclear"] or 0) > UNCLEAR:
+                    if now - warned > 5:
+                        say("the lines are unclear: " + ", ".join(f"{side} {problem}" for side, problem in seen["problems"].items() if problem))
+                        play("unclear", args)
+                    warned = now
 
             s = esp.status if esp else None
             has = {i for i in car.data} if adapter else set()

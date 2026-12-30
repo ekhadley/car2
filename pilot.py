@@ -22,6 +22,7 @@ MAX_PUSH = 2.0           # Nm. The ESP has the same limit
 LANE_SPEEDS = (8, 31)    # m/s, 29 to 112 km/h: where it follows the lane. Claude's guess. Below that, turns are too tight for it
 GIVE_WAY = (1.0, 2.5)    # Nm from the driver's hands where its push begins to fade, and where it is gone. Claude's guess. Ethan usually steers with 0.7, and 2.5 was tried while parked
 RETURN = 1.0             # seconds in which the push comes back after the driver lets go
+FADE = 0.7               # seconds in which the push goes away when the lane is lost, still holding the last wanted angle. At once would let the wheel spring back in a curve. Claude's guess
 MAX_ANGLE = 45           # degrees at the wheel. Past that it stops, because nothing it does needs that much
 ESP_SILENCE = 0.5        # seconds without an answer
 SWITCH_TIME = 0.5        # seconds for the ESP to switch on
@@ -36,6 +37,7 @@ class Pilot:
         self.asked = None           # when switching on was asked for, until the ESP has done it
         self.share = 0.0            # 1: the program steers, 0: the driver does
         self.push = 0.0
+        self.last_angle = None      # the last one that followed the lane
         self.wheel = Wheel(MAX_PUSH)
         self.settings = {"angle": 0.0, "push": 0.0, "hands": "fade", "brake": "keep"}   # hands: fade or stop. brake: keep or pause
 
@@ -118,9 +120,14 @@ class Pilot:
             return "on", 0.0
 
         problem = self.problem(now, car, esp, lane_angle)
-        room = 0.0 if problem else min(1.0, max(0.0, (GIVE_WAY[1] - abs(esp.hands)) / (GIVE_WAY[1] - GIVE_WAY[0])))
-        if self.settings["hands"] == "stop" and not problem:
+        room = min(1.0, max(0.0, (GIVE_WAY[1] - abs(esp.hands)) / (GIVE_WAY[1] - GIVE_WAY[0])))
+        if self.settings["hands"] == "stop":
             room = 1.0
+        if problem == "no lane":
+            room, lane_angle = min(room, max(0.0, self.share - dt / FADE)), self.last_angle
+        elif problem:
+            room = 0.0
+        self.last_angle = lane_angle
         self.share = min(room, self.share + dt / RETURN)
         self.state = "waiting" if problem else "driver" if room < 0.5 else "steering"
         self.why = problem

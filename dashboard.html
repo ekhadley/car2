@@ -215,11 +215,34 @@ function drawLane() {
     g.translate(...now.shift)
     const points = side => seen[side].map((x, i) => [x, now.rows[i]]).filter(p => p[0] >= 0), left = points("left"), right = points("right")
     if (left.length && right.length) {
-        g.fillStyle = now.state === "steering" ? "rgba(89,209,140,.30)" : seen.state === "both" ? "rgba(88,183,255,.38)" : "rgba(255,176,46,.25)"
+        g.fillStyle = now.state === "steering" ? "rgba(89,209,140,.30)" : "rgba(88,183,255,.38)"
         g.beginPath()
-        left.concat(right.reverse()).forEach(p => g.lineTo(...p))
+        left.concat(right.toReversed()).forEach(p => g.lineTo(...p))
         g.fill()
     }
+    g.font = "600 24px system-ui"
+    g.textBaseline = "middle"
+    for (const [side, line] of [["left", left], ["right", right]]) {
+        const problem = seen.problems[side]
+        g.strokeStyle = problem ? COLOR.wait : now.state === "steering" ? COLOR.good : COLOR.driver
+        g.lineWidth = 5
+        g.setLineDash(problem ? [16, 14] : [])
+        g.beginPath()
+        line.forEach(p => g.lineTo(...p))
+        g.stroke()
+        g.setLineDash([])
+        if (!problem && seen.lane) continue
+        g.fillStyle = problem ? COLOR.bad : COLOR.driver   // what the network itself said
+        seen.raw[side].forEach((x, i) => { if (x >= 0) { g.beginPath(); g.arc(x, now.rows[i], 6, 0, 7); g.fill() } })
+        if (!problem) continue
+        const text = `${side} ${problem}`, width = g.measureText(text).width + 24, x = side === "left" ? 30 : 1250 - width
+        g.fillStyle = "rgba(10,12,16,.8)"
+        g.beginPath(); g.roundRect(x, 340, width, 40, 8); g.fill()
+        g.fillStyle = COLOR.wait
+        g.textAlign = "left"
+        g.fillText(text, x + 12, 361)
+    }
+    g.textBaseline = "alphabetic"
     if (seen.aim) {   // the path that the wanted angle would take
         const { horizon, focal, height, distance, degrees_per_curvature } = now.steering
         g.strokeStyle = COLOR.wanted
@@ -253,13 +276,19 @@ function gauge(g) {
     for (const [angle, color, size] of marks) { g.fillStyle = color; g.beginPath(); g.arc(x(angle), y + 18, size, 0, 7); g.fill() }
 }
 
+function laneText(p) {
+    const bad = ["left", "right"].filter(side => p.problems[side])
+    if (!p.lane) return bad.length === 2 && p.problems.left === p.problems.right ? { "doesn't fit": "lines don't fit together", missing: "no lines", ragged: "both lines ragged", jumped: "both lines jumped" }[p.problems.left] : bad.map(side => `${side} ${p.problems[side]}`).join(", ") || "looking for it"
+    return { 0: "both lines", 1: `${bad[0] === "left" ? "right" : "left"} line only`, 2: "keeping the last one" }[bad.length]
+}
+
 function health() {
     const p = now.picture ?? {}, rows = []
     const add = (name, text, level = "") => rows.push(`<dt>${name}</dt><dd class="${level}">${text}</dd>`)
     if (now.parts.includes("camera")) {
         const late = now.time - (p.t ?? 0)
         add("Camera", p.number ? late > 1 ? `nothing for ${late.toFixed(0)} s` : `${number(p.rate, 0)} pictures/s, ${number(p.delay * 1000, 0)} ms late` : "no picture yet", !p.number || late > 0.4 ? "bad" : p.delay > 0.2 ? "wait" : "")
-        add("Lane", p.state === "off" ? p.reason : { both: "both lines", left: "left line only", right: "right line only" }[p.state] ?? "–", p.state === "off" ? "bad" : p.state === "both" ? "" : "wait")
+        if (p.number) add("Lane", laneText(p), !p.lane ? "bad" : p.problems.left || p.problems.right ? "wait" : "")
         add("Brightness", number(p.brightness, 0) + (p.brightness < 45 ? ", very dark: exposure stuck?" : ""), p.brightness < 45 ? "wait" : "")
     }
     if (now.parts.includes("car")) {
@@ -280,7 +309,7 @@ function show() {
     const [label, color] = STATES[now.state] ?? [now.state, "dim"]
     $("state").textContent = now.error ? "Error" : now.mode === "angle" || now.mode === "push" ? `Test: ${label.toLowerCase()}` : label
     $("banner").style.setProperty("--color", COLOR[now.error ? "bad" : color])
-    $("why").textContent = now.why
+    $("why").textContent = now.why || (now.state === "steering" && now.mode === "lane" && now.picture.unclear > 1 ? "lines unclear: be ready to steer" : "")
     $("why").className = now.state === "off" || now.state === "pass" ? "bad" : ""
     $("speed").textContent = now.speed === null ? "–" : (now.speed * 2.23694).toFixed(0)
     $("gear").textContent = now.gear ?? "–"

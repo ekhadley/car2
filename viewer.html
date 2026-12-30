@@ -102,8 +102,8 @@ function measure(run) {
     run.problems = run.problems.filter(([a, b]) => b - a > 0.15)
 }
 
-const oneLine = (run, i) => run.state && (run.state[i] === "left" || run.state[i] === "right")
-const STATUS = { both: "both lines", left: "left line only", right: "right line only" }
+const oneLine = (run, i) => run.state && ["left", "right", "hold"].includes(run.state[i])
+const STATUS = { both: "both lines", left: "left line only", right: "right line only", hold: "keeping the last lane" }
 
 function indexAt(run, t) {
     let lo = 0, hi = run.t.length - 1
