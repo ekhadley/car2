@@ -6,6 +6,9 @@ It only listens on the car's bus.
     python drive.py                  everything
     python drive.py --only camera    camera and lane alone, for aiming the camera or trying it at the desk (--only camera,car also shows the car)
     python drive.py --no-record      without writing files
+    python drive.py --test DRIVE     plays data/DRIVE.mkv in place of the camera, with a pretend car and ESP (fake_car.py). Nothing real is connected and nothing is written. --at 440 starts there, in seconds
+
+The dashboard can switch between the last one and the real car. That switches the relays off and starts this program again.
 
 Everything is in this one process on purpose: when any of it stops, the ESP gets no more commands, and drops the push by itself within 0.3 s. The driver's push still passes through.
 An error in any part ends the push and stays on the dashboard until "Start again" is pressed. Ctrl+C switches the relays off and ends it.
@@ -37,6 +40,7 @@ import cv2
 import numpy as np
 
 import lanes
+import recordings
 import steer
 import track
 from can_adapter import Adapter
@@ -55,7 +59,7 @@ SOUNDS = {"steering": (660, 880), "stopped": (660, 440), "error": (330, 330, 330
 
 class Shared:
     """What the threads tell each other. Each value is replaced as a whole, so that none is ever half written."""
-    picture = (0, 0.0, b"")   # number, when it arrived, jpeg
+    picture = (0, 0.0, b"", 0)   # number, when it arrived, jpeg, number of the first picture since the recorded drive was last moved to another place
     seen = {}                 # what the lane thread found in its last picture
     state = {}                # what the main thread shows on the dashboard
     speed = steer.SPEED       # m/s
@@ -64,6 +68,10 @@ class Shared:
     requests = collections.deque()        # from the dashboard
     offset = steer.USUAL_OFFSET
     camera = None             # the ffmpeg process
+    again = None              # the options to start this program again with
+    video = {"at": 0.0, "paused": False}   # what the dashboard asked of the recorded drive
+    position = 0.0            # where the recorded drive is, in seconds
+    pretend = None            # the fake_car.py process
 
 
 shared = Shared()
@@ -83,8 +91,6 @@ def guarded(work):
 # ---- camera and lane
 
 def camera_command(args, name):
-    if args.video:
-        return ["ffmpeg", "-hide_banner", "-loglevel", "error", "-re", "-ss", str(args.at), "-i", args.video, "-c", "copy", "-f", "mpjpeg", "-"]
     cameras = list(Path("/dev/v4l/by-id").glob("*1080P_Pro_Stream*index0"))
     assert cameras, "camera not found: check the USB cable"
     for control in ("focus_automatic_continuous=0", "focus_absolute=0,exposure_dynamic_framerate=0"):
@@ -95,22 +101,62 @@ def camera_command(args, name):
     return command
 
 
-def watch_camera(command):
+def pictures(command):
     shared.camera = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, start_new_session=True)
     stream = shared.camera.stdout
-    number = 0
     while line := stream.readline():
         if not line.lower().startswith(b"content-length:"):
             continue
         size = int(line.split(b":")[1])
         while stream.readline().strip():
             pass
-        jpeg = stream.read(size)
-        number += 1
-        with shared.news:
-            shared.picture = (number, time.time(), jpeg)
-            shared.news.notify_all()
+        yield stream.read(size)
+
+
+def show(jpeg, cut=0):
+    with shared.news:
+        shared.picture = (shared.picture[0] + 1, time.time(), jpeg, cut)
+        shared.news.notify_all()
+
+
+def watch_camera(command):
+    for jpeg in pictures(command):
+        show(jpeg)
     raise RuntimeError("the camera stopped")
+
+
+def play_video(path):
+    """Play a recorded drive in place of the camera, again from the start after its end. Paused, the same picture keeps coming, so everything else goes on as if the car stayed in that moment."""
+    while True:
+        wish, first = shared.video, None
+        for jpeg in pictures(["ffmpeg", "-hide_banner", "-loglevel", "error", "-readrate", "1", "-readrate_initial_burst", "0", "-ss", str(wish["at"]), "-i", path, "-c", "copy", "-f", "mpjpeg", "-"]):
+            if shared.video is not wish:
+                break
+            if first is None:
+                first, cut = time.time(), shared.picture[0] + 1
+                if shared.pretend:
+                    print(json.dumps(wish), file=shared.pretend.stdin, flush=True)
+            shared.position = wish["at"] + time.time() - first
+            show(jpeg, cut)
+            while wish["paused"] and shared.video is wish:
+                time.sleep(0.04)
+                show(jpeg, cut)
+        else:
+            if shared.camera.wait() != 0:
+                raise RuntimeError("the camera stopped")
+            assert first or wish["at"] > 0, f"no pictures in {path}"
+            shared.video = {"at": 0.0, "paused": False}
+        shared.camera.kill()
+        shared.camera.wait()
+
+
+def pretend(args):
+    """Take a recorded drive in place of the camera, and a pretend car and ESP in place of the real ones."""
+    video = DATA / f"{args.test}.mkv"
+    args.video, args.aim, args.only, args.record, args.quiet = str(video), str(video.with_suffix(".aim.json")), "camera,car,esp", False, True
+    shared.pretend = subprocess.Popen([sys.executable, "fake_car.py", args.video], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)   # it ends by itself when this program does
+    ports = json.loads(shared.pretend.stdout.readline())
+    args.esp, args.can = ports["esp"], ports["can"]
 
 
 def stop_camera():
@@ -122,12 +168,14 @@ def stop_camera():
 
 def find_lanes(shift, log):
     detect = lanes.load_for_laptop()
-    tracker, controller = track.Tracker(), steer.Controller()
+    tracker, controller, last_cut = track.Tracker(), steer.Controller(), 0
     done, times = 0, collections.deque(maxlen=30)
     while True:
         with shared.news:
             shared.news.wait_for(lambda: shared.picture[0] > done)
-            done, taken, jpeg = shared.picture
+            done, taken, jpeg, cut = shared.picture
+        if cut != last_cut:
+            tracker, controller, last_cut = track.Tracker(), steer.Controller(), cut
         frame = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
         assert frame is not None and frame.shape == (720, 1280, 3), "the camera sent a broken picture"
         found = detect(lanes.move(frame, shift))
@@ -170,11 +218,11 @@ class Dashboard(BaseHTTPRequestHandler):
             if path == "/":
                 self.reply((HERE / "dashboard.html").read_bytes(), "text/html; charset=utf-8")
             elif path == "/state":
-                self.reply(json.dumps(shared.state | {"error": shared.error}).encode(), "application/json")
+                self.reply(json.dumps(shared.state | {"error": shared.error, "source": source | shared.video | {"position": round(shared.position, 2)}}).encode(), "application/json")
             elif path == "/picture.jpg":   # the newest one after number `query`. It waits up to a second for it
                 with shared.news:
                     shared.news.wait_for(lambda: shared.picture[0] > int(query or 0), timeout=1)
-                    number, _, jpeg = shared.picture
+                    number, _, jpeg, _ = shared.picture
                 self.reply(jpeg, "image/jpeg", 200 if jpeg else 503, X_Number=str(number))
             else:
                 self.send_error(404)
@@ -185,11 +233,20 @@ class Dashboard(BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers["Content-Length"]))
         if self.headers["Content-Type"] != "application/json":   # a page from elsewhere can't send this type without asking first
             return self.send_error(415)
+        body = json.loads(body)
         if self.path == "/again":
-            self.reply(b"{}", "application/json")
-            stop_camera()
-            os.execv(sys.executable, [sys.executable, *sys.argv])
-        shared.requests.append(json.loads(body))
+            shared.again = sys.argv[1:]
+        elif self.path == "/source":     # {"test": a drive's name, or "" for the real car}
+            if not source["test"] and shared.state.get("mode") in ("lane", "angle", "push"):
+                return self.send_error(409, "it is steering")
+            assert body["test"] in ["", *(drive["name"] for drive in source["drives"])]
+            shared.again = [*other_options, "--test", body["test"]]
+        elif self.path == "/video":      # {"at": seconds} or {"paused": true or false}
+            wish = {"at": shared.position, "paused": shared.video["paused"]} | body
+            shared.position = wish["at"]
+            shared.video = wish
+        else:
+            shared.requests.append(body)
         self.reply(b"{}", "application/json")
 
 
@@ -257,7 +314,7 @@ def control(args, parts, name):
             now, clock = time.monotonic(), time.time()
             dt, before = now - before, now
             longest = max(longest * 0.99, dt)
-            if shared.error:
+            if shared.error or shared.again is not None:
                 return
             if adapter:
                 for msg_id, data in adapter.read(0):
@@ -335,17 +392,25 @@ def control(args, parts, name):
 
 if __name__ == "__main__":
     os.chdir(HERE)
-    ap = argparse.ArgumentParser()
+    what = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    what.add_argument("--test", default="", help="a recorded drive, like drive_2026-12-25_09-47-08, with a pretend car")
+    what.add_argument("--at", type=float, default=0, help="where to start in that drive, in seconds")
+    _, other_options = what.parse_known_args()
+    ap = argparse.ArgumentParser(parents=[what], allow_abbrev=False)
     ap.add_argument("--only", default="camera,car,esp", help="which of camera, car and esp to use")
     ap.add_argument("--no-record", dest="record", action="store_false")
     ap.add_argument("--quiet", action="store_true", help="no sounds")
-    ap.add_argument("--video", help="a recorded drive in place of the camera")
-    ap.add_argument("--at", type=float, default=0, help="where to start in that drive, in seconds")
+    ap.add_argument("--video", help="a recording in place of the camera alone. test_drive.py uses it")
     ap.add_argument("--esp", help="serial port of the ESP, found by itself otherwise")
     ap.add_argument("--can", help="serial port of the CAN adapter, found by itself otherwise")
     ap.add_argument("--aim", default="camera_aim.json", help="where the camera points, from calibrate.py")
     ap.add_argument("--port", type=int, default=PORT, help="of the dashboard")
     args = ap.parse_args()
+    source = {"test": args.test, "drives": recordings.drives()}
+    if args.test:
+        pretend(args)
+        source["length"] = recordings.length(args.video)
+    shared.video = {"at": args.at, "paused": False}
     parts = args.only.split(",")
     assert set(parts) <= {"camera", "car", "esp"} and ("esp" not in parts or "car" in parts), "esp needs car"
     aim = json.loads(Path(args.aim).read_text())   # from calibrate.py
@@ -355,9 +420,11 @@ if __name__ == "__main__":
     serve(args.port)
     try:
         if "camera" in parts:
+            command = None if args.video else camera_command(args, name)
             lane_log = open(DATA / f"drive_{name}.lanes.jsonl", "w") if args.record else None
-            command = camera_command(args, name)
-            guarded(lambda: watch_camera(command))
+            if args.record:
+                (DATA / f"drive_{name}.aim.json").write_text(Path(args.aim).read_text())   # for playing this drive later
+            guarded(lambda: play_video(args.video) if args.video else watch_camera(command))
             guarded(lambda: find_lanes(args.shift, lane_log))
         control(args, parts, name)
     except KeyboardInterrupt:
@@ -365,7 +432,10 @@ if __name__ == "__main__":
         sys.exit("ended, relays off")
     except Exception:
         shared.error = shared.error or traceback.format_exc()
-    print(shared.error, flush=True)
-    play("error", args)
-    while True:   # keep the dashboard up, with the error on it
-        time.sleep(1)
+    if shared.error:
+        print(shared.error, flush=True)
+        play("error", args)
+    while shared.again is None:   # keep the dashboard up, with the error on it
+        time.sleep(0.05)
+    stop_camera()
+    os.execv(sys.executable, [sys.executable, sys.argv[0], *shared.again])

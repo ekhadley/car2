@@ -7,7 +7,7 @@
 :root { --bg: #0d0f13; --panel: #161920; --line: #2a2f3a; --text: #e2e5ec; --dim: #8a92a3; --good: #59d18c; --wait: #ffb02e; --driver: #58b7ff; --bad: #ff5c5c; --wanted: #ff7ae0; --actual: #ffffff; --ours: #59d18c; --hands: #58b7ff; --sum: #8a92a3; }
 * { box-sizing: border-box; }
 body { margin: 0; height: 100vh; background: var(--bg); color: var(--text); font: 15px/1.4 system-ui, sans-serif; font-variant-numeric: tabular-nums; }
-main { height: 100%; padding: 10px; display: grid; gap: 10px; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 400px; }
+main { height: 100%; padding: 10px; display: grid; gap: 10px; grid-template: auto minmax(0, 1fr) / 400px minmax(0, 1fr); }
 .panel { background: var(--panel); border-radius: 10px; padding: 10px 14px; }
 #top { grid-column: 1 / -1; min-width: 0; }
 #banner { display: flex; align-items: center; gap: 22px; border-left: 14px solid var(--color, var(--dim)); }
@@ -16,12 +16,18 @@ main { height: 100%; padding: 10px; display: grid; gap: 10px; grid-template: aut
 .big { text-align: center; }
 .big b { display: block; font-size: 30px; line-height: 1.1; }
 .big span, h2, .key { color: var(--dim); font-size: 13px; }
-#left { display: grid; gap: 10px; grid-template-rows: minmax(0, 1fr) auto; min-height: 0; }
+#view { grid-area: 2 / 2; display: grid; gap: 10px; grid-template-rows: minmax(0, 1fr) auto auto; min-height: 0; }
+#recorded { position: absolute; bottom: 12px; left: 12px; background: var(--wait); color: #0d0f13; font-weight: 700; border-radius: 8px; padding: 4px 12px; }
+#player { display: flex; align-items: center; gap: 10px; padding: 8px 14px; }
+#player input { flex: 1; width: 0; min-width: 0; accent-color: var(--wait); }
+#play { width: 84px; }
+select { width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 10px; font: inherit; }
+#source-note { margin-top: 8px; }
 #stage { position: relative; min-height: 0; background: #000; border-radius: 10px; overflow: hidden; }
 #stage img, #stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 #charts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 #charts canvas { width: 100%; height: 130px; display: block; }
-#right { display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow: auto; }
+#side { grid-area: 2 / 1; display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow: auto; }
 h2 { margin: 0 0 8px; font-weight: 600; }
 button { background: #20252f; color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font: inherit; cursor: pointer; }
 button:hover { border-color: var(--dim); }
@@ -47,7 +53,8 @@ summary { color: var(--dim); font-size: 13px; cursor: pointer; }
     body { height: auto; } main { display: flex; flex-direction: column; height: auto; }
     #top { display: contents; } #error { margin: 0; }
     #banner { flex-wrap: wrap; gap: 8px 18px; position: sticky; top: 0; z-index: 1; } #state { font-size: 30px; } #why { font-size: 17px; flex-basis: 100%; order: 9; } #why:empty { display: none; }
-    #stage { aspect-ratio: 16 / 9; } #left { display: contents; } #charts { grid-template-columns: 1fr; order: 3; } #right { overflow: visible; }
+    #player { flex-wrap: wrap; } #player input { order: -1; flex: 1 0 100%; } #time { flex: 1; text-align: right; }
+    #stage { aspect-ratio: 16 / 9; } #view { display: contents; } #charts { grid-template-columns: 1fr; order: 3; } #side { overflow: visible; }
 }
 </style>
 <main>
@@ -62,15 +69,17 @@ summary { color: var(--dim); font-size: 13px; cursor: pointer; }
     </div>
     <div class="panel" id="error" hidden><h2 class="bad">Something failed. The push is off and stays off.</h2><b></b><details><summary>Where it happened</summary><pre></pre></details><button id="again">Start again</button></div>
     </div>
-    <div id="left">
-        <div id="stage"><img id="picture" alt=""><canvas id="overlay"></canvas></div>
+    <div id="view">
+        <div id="stage"><img id="picture" alt=""><canvas id="overlay"></canvas><div id="recorded" hidden>Recorded drive</div></div>
+        <div class="panel" id="player" hidden><button id="play"></button><button data-skip="-10">−10 s</button><input type="range" id="position" min="0" step="0.1" aria-label="Place in the drive"><button data-skip="10">+10 s</button><span id="time"></span></div>
         <div id="charts">
             <div class="panel"><h2>Wheel angle, left is up: <span style="color:var(--wanted)">wanted</span>, <span style="color:var(--actual)">real</span></h2><canvas id="angles"></canvas></div>
             <div class="panel"><h2>Push in Nm, left is up: <span style="color:var(--ours)">ours</span>, <span style="color:var(--hands)">your hands</span></h2><canvas id="pushes"></canvas></div>
             <div class="panel"><h2>Place in the lane in m, left is up. The line is where it aims</h2><canvas id="places"></canvas></div>
         </div>
     </div>
-    <div id="right">
+    <div id="side">
+        <div class="panel"><h2>Source</h2><select id="source"></select><div class="key" id="source-note"></div></div>
         <div class="panel" id="controls">
             <div id="modes"><button data-mode="off">Off</button><button data-mode="pass">Pass through</button><button data-mode="lane">Follow lane</button></div>
             <div class="row"><span>When you steer</span><button data-hands="fade">it gives way</button><button data-hands="stop">it stops</button></div>
@@ -93,7 +102,7 @@ const css = name => getComputedStyle(document.documentElement).getPropertyValue(
 const COLOR = Object.fromEntries(["line", "dim", "good", "wait", "driver", "bad", "wanted", "actual", "ours", "hands"].map(n => [n, css("--" + n)]))
 const STATES = { off: ["Off", "dim"], switching: ["Switching on", "wait"], pass: ["Pass-through", "actual"], steering: ["Steering", "good"], driver: ["You steer", "driver"], waiting: ["Waiting", "wait"] }
 const SECONDS = 30
-let now = {}, history = []
+let now = {}, history = [], source = null, dragging = false, wantedPlace = null
 
 const post = (path, body) => fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
 const set = body => post("/set", body)
@@ -105,12 +114,59 @@ for (const b of document.querySelectorAll("[data-brake]")) b.onclick = () => set
 for (const b of document.querySelectorAll("[data-break]")) b.onclick = () => set({ break: b.dataset.break })
 for (const b of document.querySelectorAll("[data-test]")) b.onclick = () => { const input = $(b.dataset.test); if (input.reportValidity()) set({ [b.dataset.test]: +input.value, mode: b.dataset.test }) }
 $("offset").onchange = e => set({ offset: +e.target.value })
+$("source").onchange = async e => {
+    e.target.blur()
+    const reply = await post("/source", { test: e.target.value })
+    if (reply.ok) $("state").textContent = "Starting"
+    else $("source").value = source.test
+}
+$("play").onclick = () => post("/video", { paused: !source.paused })
+for (const b of document.querySelectorAll("[data-skip]")) b.onclick = () => goTo(source.position + +b.dataset.skip)
+$("position").oninput = e => { dragging = true; goTo(+e.target.value) }
+$("position").onchange = e => { dragging = false; goTo(+e.target.value) }
 $("again").onclick = async () => { await post("/again", {}); $("state").textContent = "starting" }
 document.onkeydown = e => {
     if (!["Escape", " "].includes(e.key) || e.target.matches("input[type=number]") && e.key === " ") return
     e.preventDefault()
     document.activeElement.blur()
     if (now.mode !== "off") set({ mode: "pass" })
+}
+
+// While the slider moves, only the newest place is asked for once the last request is through
+async function goTo(at) {
+    const busy = wantedPlace !== null
+    wantedPlace = Math.max(0, Math.min(source.length - 1, at))
+    if (busy) return
+    while (wantedPlace !== null) {
+        const place = wantedPlace
+        await post("/video", { at: place })
+        await new Promise(done => setTimeout(done, 100))
+        if (wantedPlace === place) wantedPlace = null
+    }
+}
+
+const minutes = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`
+
+function showSource(next) {
+    if (source === null || next.test !== source.test || next.drives.length !== source.drives.length) {
+        const title = drive => new Date(drive.started * 1000).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
+        const live = new Option("Live: camera and car", ""), group = document.createElement("optgroup")
+        group.label = "Recorded drives, with a pretend car"
+        group.append(...next.drives.toReversed().map(drive => new Option(title(drive), drive.name)))
+        $("source").replaceChildren(live, group)
+        $("source").value = next.test
+        const drive = next.drives.find(drive => drive.name === next.test)
+        $("source-note").textContent = !next.test ? "The real camera, car and ESP" : "Nothing here reaches the real car." + (drive.car ? "" : " This drive has no messages from the car, so the speed is made up: 60 mph.")
+        $("recorded").hidden = $("player").hidden = !next.test
+        history = []
+    }
+    source = next
+    if (!source.test) return
+    const place = wantedPlace ?? source.position
+    $("play").textContent = source.paused ? "Play" : "Pause"
+    $("position").max = source.length
+    if (!dragging) $("position").value = place
+    $("time").textContent = `${minutes(place)} / ${minutes(source.length)}`
 }
 
 function fit(canvas) {
@@ -230,8 +286,9 @@ function show() {
     $("gear").textContent = now.gear ?? "–"
     $("pedal").textContent = now.brake === null ? "–" : now.brake ? "on" : "off"
     $("blinker").textContent = { left: "◀", right: "▶" }[now.blinker] ?? "–"
-    $("recording").textContent = now.name ? "yes" : "no"
-    $("recording").className = now.name ? "" : "bad"
+    $("recording").textContent = source.test ? "–" : now.name ? "yes" : "no"
+    $("recording").className = now.name || source.test ? "" : "bad"
+    $("source").disabled = !source.test && !now.error && ["lane", "angle", "push"].includes(now.mode)
     $("controls").hidden = $("tests").hidden = !now.parts.includes("esp")
     $("stage").style.visibility = now.parts.includes("camera") ? "" : "hidden"
     for (const b of document.querySelectorAll("[data-mode]")) b.classList.toggle("on", b.dataset.mode === now.mode)
@@ -260,6 +317,7 @@ async function followState() {
     try {
         const next = await (await fetch("/state")).json()
         showError(next.error)
+        showSource(next.source)
         if (next.time && next.time !== now.time) {
             now = next
             const seen = now.picture

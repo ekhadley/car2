@@ -16,6 +16,7 @@ On Gale, in `~/wgmn/car`: `.venv/bin/python drive.py`, then open http://localhos
 - **Modes:** Off (relays off), Pass through, and Follow lane. The cruise control main switch also starts and ends lane following. Two test modes hold an angle or push with a fixed torque, also while parked.
 - **What it does when you steer or brake** can be switched on the page, because it isn't decided yet: give way and come back, or stop; go on, or wait.
 - **In pass-through it still shows the angle that it would steer to**, next to the real one. That compares it with the driver without letting it steer.
+- **At the desk:** `python drive.py --test drive_2026-12-25_09-47-08 --at 440` plays a recorded drive, with a pretend car and ESP. "Source" on the page switches between the recorded drives and the real camera and car, and the bar under the picture pauses and moves the recording. The menu lists the drives in `data/` that have a `DRIVE.aim.json`, which `drive.py` writes with each recording. For any other drive, `calibrate.py --old` writes it.
 - **After the camera was moved:** record a few minutes of straight road, then `python calibrate.py data/DRIVE.mkv --start S --end S`. In the drive of 2026-12-25 the camera pointed 14 pixels to the side, and the wanted angle was wrong by 2 to 3 degrees until that was corrected.
 - **Afterwards:** copy `data/drive_DATE.*` to Tav and run `python finish.py data/drive_DATE.mkv`. The viewer then shows the drive with the real wheel angle, the pushes and when it was steering.
 
@@ -26,6 +27,7 @@ On Gale, in `~/wgmn/car`: `.venv/bin/python drive.py`, then open http://localhos
 | `wheel.py` | turns a wanted angle into a push |
 | `car.py`, `can_adapter.py` | read the car's messages |
 | `esp_link.py`, `firmware/esp/` | the ESP and its program |
+| `recordings.py` | finds the recorded drives that can be played |
 | `fake_car.py`, `test_drive.py` | the pretend car, and tests of the whole program with it, including failures |
 
 **Tests, nothing real connected:** `python test_drive.py` (about 25 s, needs the drive of 2026-12-25 and its CAN log in `data/`) and `python firmware/esp/test_core.py`.

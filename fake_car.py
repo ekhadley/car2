@@ -1,15 +1,18 @@
-"""A pretend car and ESP for trying drive.py at the desk: python fake_car.py data/drive_2026-12-25_09-47-08.mkv data/can_2026-12-25_09-47-09.log --at 300
+"""A pretend car and ESP, for trying drive.py at the desk. drive.py starts this itself when it plays a recorded drive: python drive.py --test DRIVE
 
-It starts drive.py on the recorded video, with two pretend serial ports. The camera's aim for the video has to be in data/DRIVE.aim.json (calibrate.py --write).
 - The ESP is the real core.c from firmware/esp, with a made-up torque sensor.
-- The car sends the messages of the recorded drive, except the wheel angle and the torques. Those come from a simple wheel that turns with the push (the model in wheel.py), and that starts straight.
+- The car sends the messages of the recorded drive, except the wheel angle and the torques. Those come from a simple wheel that turns with the push (the model in wheel.py), and that starts straight. For a drive without recorded messages it goes a steady 60 mph.
 The video can't react to the steering, so this shows whether the parts work together, and not how well the car would stay in the lane.
 test_drive.py uses the same class to try failures.
+
+    python fake_car.py data/DRIVE.mkv
+
+It prints its two serial ports, then reads where to go in the drive from its input, a line like {"at": 440.0, "paused": false} each time. It ends when its input ends.
 """
-import argparse
+import bisect
+import json
 import os
 import random
-import subprocess
 import sys
 import threading
 import time
@@ -18,6 +21,7 @@ from pathlib import Path
 
 import numpy as np
 
+import recordings
 import wheel
 from car import STRAIGHT
 
@@ -25,6 +29,8 @@ sys.path.insert(0, str(Path(__file__).parent / "firmware/esp"))
 import esp_core
 
 MODEL_FRICTION, MODEL_DAMPING = 0.55, 0.018   # the fit in wheel.py
+OFTEN = ("025", "0B4", "224", "260")          # messages that the car sends every 12 to 24 ms
+CRUISE = 26.8                                 # m/s, for a drive without the car's messages
 
 
 def pretend_port():
@@ -50,7 +56,7 @@ def write(port, data):
 
 
 class FakeCar:
-    def __init__(self, can_log=None, at=0.0):
+    def __init__(self, can_log=None, at=0.0, speed=0.0):
         self.esp_port, self.esp_path, self._a = pretend_port()
         self.can_port, self.can_path, self._b = pretend_port()
         self.hands = 0.0            # Nm, positive is left
@@ -60,26 +66,27 @@ class FakeCar:
         self.esp_dead = False       # neither answers nor drives the outputs
         self.sensor_broken = False
         self.garble = 0.0           # share of the ESP's answers that arrive damaged
-        self.messages = self.load(can_log, at) if can_log else self.parked()
+        self.messages = self.load(can_log) if can_log else self.steady(speed)
+        self.play(at)
         self.restart_esp()
         self.running = True
         threading.Thread(target=self.run, daemon=True).start()
 
     @staticmethod
-    def load(path, at):
-        found, start = [], None
-        for line in open(path):
-            t, msg_id, data = line.split()
-            start = start or float(t)
-            if float(t) - start >= at:
-                found.append((float(t) - start - at, msg_id, bytes.fromhex(data)))
-        return found
+    def load(path):
+        found = [line.split() for line in open(path)]
+        start = float(found[0][0])
+        return [(float(t) - start, msg_id, bytes.fromhex(data)) for t, msg_id, data in found]
 
     @staticmethod
-    def parked():
-        """Ten minutes in Park with the engine on."""
-        every = {"025": (0.012, bytes(8)), "0B4": (0.024, bytes(8)), "260": (0.02, bytes(8)), "224": (0.024, bytes(8)), "394": (0.3, bytes(2)), "3BC": (1.0, bytes([0, 0x20, 0, 0, 0, 0, 0, 0])), "399": (1.0, bytes(7))}
-        return sorted((k * period, msg_id, data) for msg_id, (period, data) in every.items() for k in range(int(600 / period)))
+    def steady(speed):
+        """One of each message that drive.py needs: parked with the engine on, or driving at this speed in m/s. After the last message, the car keeps repeating them."""
+        wheels = bytes(5) + round(speed * 360).to_bytes(2, "big") + bytes(1)
+        return [(0.0, "025", bytes(8)), (0.0, "0B4", wheels), (0.0, "260", bytes(8)), (0.0, "224", bytes(8)), (0.0, "394", bytes(2)), (0.0, "3BC", bytes([0, 0 if speed else 0x20, 0, 0, 0, 0, 0, 0])), (0.0, "399", bytes(7))]
+
+    def play(self, at, paused=False):
+        """Go to this second of the messages. Paused, the car keeps repeating what it last said."""
+        self.wish = (at, paused)
 
     def say(self, msg_id, data):
         """Send this now, and in place of every later message with this ID."""
@@ -99,12 +106,26 @@ class FakeCar:
         return 0.21 + 0.098 * ((core.black - 204) - (core.white - 206)) / 2 if core.relays and not self.esp_dead else self.hands
 
     def run(self):
-        start = before = time.monotonic()
-        speed, position = 0.0, 0
+        before = time.monotonic()
+        speed, wish, latest, repeated = 0.0, None, {}, {True: 0.0, False: 0.0}
+
+        def send(msg_id, data):
+            nonlocal speed
+            data = self.replace.get(msg_id, data)
+            if msg_id == "0B4":
+                speed = int.from_bytes(data[5:7], "big") * 0.01 / 3.6
+            if msg_id == "025":
+                tenths = round((self.angle + STRAIGHT) * 10)
+                steps = round(tenths / 15)
+                data = ((steps & 0xFFF).to_bytes(2, "big") + data[2:4] + bytes([(tenths - 15 * steps & 0xF) << 4]) + data[5:])
+            if msg_id == "260":
+                data = data[:1] + round(self.seen_torque() * 100).to_bytes(2, "big", signed=True) + data[3:]
+            if not self.can_silent:
+                write(self.can_port, f"t{msg_id}{len(data)}{data.hex().upper()}\r".encode())
+
         while self.running:
             time.sleep(0.001)
             now = time.monotonic()
-            self.time = now - start     # seconds into the messages
             # the wheel
             torque = self.seen_torque() - float(np.interp(speed, wheel.SPEEDS, wheel.HOLD)) * self.angle
             if abs(torque) > MODEL_FRICTION:
@@ -130,28 +151,34 @@ class FakeCar:
             asked = read(self.can_port)
             if b"V\r" in asked:
                 write(self.can_port, b"b158aa7-dirty fake\r")
-            while position < len(self.messages) and self.messages[position][0] <= self.time:
+            if self.wish != wish:
+                wish = at, paused = self.wish
+                start, position = now - at, bisect.bisect(self.messages, at, key=lambda m: m[0])
+                before_that = min(bisect.bisect(self.messages, at - 11, key=lambda m: m[0]), max(0, position - 100))   # the blinker's message comes every 10 seconds
+                latest |= {msg_id: data for _, msg_id, data in self.messages[before_that:position]}
+                repeated = {True: 0.0, False: 0.0}
+                for msg_id, data in latest.items():
+                    send(msg_id, data)
+            while not paused and position < len(self.messages) and self.messages[position][0] <= now - start:
                 _, msg_id, data = self.messages[position]
                 position += 1
-                data = self.replace.get(msg_id, data)
-                if msg_id == "0B4":
-                    speed = int.from_bytes(data[5:7], "big") * 0.01 / 3.6
-                if msg_id == "025":
-                    tenths = round((self.angle + STRAIGHT) * 10)
-                    steps = round(tenths / 15)
-                    data = ((steps & 0xFFF).to_bytes(2, "big") + data[2:4] + bytes([(tenths - 15 * steps & 0xF) << 4]) + data[5:])
-                if msg_id == "260":
-                    data = data[:1] + round(self.seen_torque() * 100).to_bytes(2, "big", signed=True) + data[3:]
-                if not self.can_silent:
-                    write(self.can_port, f"t{msg_id}{len(data)}{data.hex().upper()}\r".encode())
+                latest[msg_id] = data
+                send(msg_id, data)
+            if paused or position == len(self.messages):
+                for often, period in ((True, 0.02), (False, 0.25)):
+                    if now - repeated[often] > period:
+                        repeated[often] = now
+                        for msg_id, data in latest.items():
+                            if (msg_id in OFTEN) == often:
+                                send(msg_id, data)
 
 
 if __name__ == "__main__":
-    ap = argparse.ArgumentParser()
-    ap.add_argument("video")
-    ap.add_argument("can_log")
-    ap.add_argument("--at", type=float, default=0)
-    ap.add_argument("--record", action="store_true", help="write drive.py's logs, for trying finish.py")
-    args = ap.parse_args()
-    fake = FakeCar(args.can_log, args.at)
-    subprocess.run([sys.executable, "drive.py", *([] if args.record else ["--no-record"]), "--quiet", "--video", args.video, "--aim", str(Path(args.video).with_suffix(".aim.json")), "--at", str(args.at), "--esp", fake.esp_path, "--can", fake.can_path])
+    video = Path(sys.argv[1])
+    log = recordings.car_log(video)
+    late = float(open(log).readline().split()[0]) - recordings.started(video) if log else 0   # how much later than the video the messages start, in seconds
+    fake = FakeCar(log, speed=CRUISE)
+    print(json.dumps({"esp": fake.esp_path, "can": fake.can_path}), flush=True)
+    for line in sys.stdin:
+        wish = json.loads(line)
+        fake.play(max(0, wish["at"] - late), wish["paused"])

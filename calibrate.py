@@ -1,4 +1,4 @@
-"""Find where the camera points, from a recorded drive: python calibrate.py data/DRIVE.mkv [--start SECONDS] [--end SECONDS]
+"""Find where the camera points, from a recorded drive: python calibrate.py data/DRIVE.mkv [--start SECONDS] [--end SECONDS] [--old]
 
 Needed after the camera was mounted or bumped. One pixel sideways changes the wanted wheel angle by about 0.2 degrees, and drive.py would keep the car off to one side by about 4 cm.
 Use a few minutes of straight road with two clear lines, driven normally in the middle of the lane, without lane changes.
@@ -6,7 +6,7 @@ Use a few minutes of straight road with two clear lines, driven normally in the 
 It looks at pictures spread over that time and measures
     shift    how much further right and down than in the first drive the two lines meet, in pixels
     offset   how far right of the lane's center the camera usually was, in meters. drive.py aims for this place, so it goes where you usually drive
-and writes them to camera_aim.json, which drive.py reads. For lanes.py, pass the shift with --shift.
+and writes them to camera_aim.json, which drive.py uses for the camera, and to data/DRIVE.aim.json, which it uses when it plays this drive. With --old it writes only the second. For lanes.py, pass the shift with --shift.
 It can't notice a camera that is rolled to one side, or a different height. A lane width that is far from the real 3.7 m would be a sign of the second.
 """
 import argparse
@@ -28,7 +28,7 @@ if __name__ == "__main__":
     ap.add_argument("video", type=Path)
     ap.add_argument("--start", type=float, default=0)
     ap.add_argument("--end", type=float)
-    ap.add_argument("--write", default="camera_aim.json")
+    ap.add_argument("--old", action="store_true", help="the camera was moved since this drive, so leave camera_aim.json alone")
     args = ap.parse_args()
     video = cv2.VideoCapture(str(args.video))
     end = args.end or video.get(cv2.CAP_PROP_FRAME_COUNT) / 30 - 2
@@ -57,5 +57,6 @@ if __name__ == "__main__":
         shift = shift.round() + middle[:2]
         print(f"{len(found)} pictures: lines meet {shift[0]:+.1f} px right and {shift[1]:+.1f} px down of the first drive, half of them within {spread[0]:.0f} and {spread[1]:.0f} px. Camera {middle[2]:+.2f} m right of the lane center, lane {middle[3]:.2f} m wide")
     result = {"shift": [int(v) for v in shift.round()], "offset": round(float(middle[2]), 2), "from": f"{args.video.name}, {args.start:.0f} to {end:.0f} s, {len(found)} pictures"}
-    Path(args.write).write_text(json.dumps(result, indent=4) + "\n")
-    print(f"wrote {args.write}: {result}")
+    for path in [args.video.with_suffix(".aim.json")] + ([] if args.old else [Path(__file__).parent / "camera_aim.json"]):
+        path.write_text(json.dumps(result, indent=4) + "\n")
+        print(f"wrote {path}: {result}")

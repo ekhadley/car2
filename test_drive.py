@@ -1,6 +1,6 @@
 """Try drive.py against a pretend car and ESP (fake_car.py), including failures: python test_drive.py [NAME...]. Nothing real is connected or moved.
 
-Each test starts the whole program on one of two pretend cars: parked, or in the recorded drive of 2026-12-25 with its video.
+Each test starts the whole program on one of two pretend cars: parked, or in the recorded drive of 2026-12-25 with its video. The replay_ tests let drive.py start the pretend car itself, as the dashboard does for a recorded drive.
 """
 import json
 import subprocess
@@ -11,15 +11,22 @@ from concurrent.futures import ThreadPoolExecutor
 
 from fake_car import FakeCar
 
-VIDEO, CAN, AIM = "data/drive_2026-12-25_09-47-08.mkv", "data/can_2026-12-25_09-47-09.log", "data/drive_2026-12-25_09-47-08.aim.json"
+DRIVE = "drive_2026-12-25_09-47-08"
+VIDEO, CAN, AIM = f"data/{DRIVE}.mkv", "data/can_2026-12-25_09-47-09.log", f"data/{DRIVE}.aim.json"
 AT = 474  # seconds into that drive. It is open road from about 405 to 500, and the lane is found all the time from 480 to 495
 
 
 class Running:
     """drive.py on a pretend car."""
 
-    def __init__(self, driving, port):
+    def __init__(self, kind, port):
         self.address = f"http://127.0.0.1:{port}"
+        if kind == "replay":   # the options for the real car lead nowhere, so switching to it can't reach a real one
+            self.car = None
+            self.process = subprocess.Popen([sys.executable, "drive.py", "--no-record", "--quiet", "--port", str(port), "--only", "car,esp", "--esp", "/nowhere", "--can", "/nowhere", "--test", DRIVE, "--at", str(AT)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self.until(lambda s: s.get("angle") is not None and not s["missing"] and s["picture"], 20)
+            return
+        driving = kind == "driving"
         self.car = FakeCar(CAN, AT - 1) if driving else FakeCar()   # the video started a second before the log
         command = [sys.executable, "drive.py", "--no-record", "--quiet", "--port", str(port), "--esp", self.car.esp_path, "--can", self.car.can_path]
         self.process = subprocess.Popen(command + (["--video", VIDEO, "--aim", AIM, "--at", str(AT)] if driving else ["--only", "car,esp"]), stdout=subprocess.DEVNULL)
@@ -31,8 +38,11 @@ class Running:
         except OSError:
             return {}   # not up yet
 
+    def post(self, path, **what):
+        urllib.request.urlopen(urllib.request.Request(self.address + path, json.dumps(what).encode(), {"Content-Type": "application/json"}))
+
     def set(self, **what):
-        urllib.request.urlopen(urllib.request.Request(self.address + "/set", json.dumps(what).encode(), {"Content-Type": "application/json"}))
+        self.post("/set", **what)
 
     def until(self, wanted, seconds=5):
         """Wait until the state is as wanted. Returns how long that took."""
@@ -53,7 +63,8 @@ class Running:
         return self.car.esp.core.push
 
     def close(self):
-        self.car.running = False
+        if self.car:
+            self.car.running = False
         self.process.kill()
         self.process.wait()
 
@@ -220,8 +231,43 @@ def driving_camera_freezes(run):
     subprocess.run(["pkill", "-CONT", "-P", str(run.process.pid), "-x", "ffmpeg"], check=True)
 
 
+def replay_scrubs(run):
+    run.on("lane", hands="fade", brake="keep")
+    run.until(lambda s: s["state"] == "steering", 10)
+    run.post("/video", at=485.0, paused=True)
+    number = run.state()["picture"]["number"]
+    took = run.until(lambda s: s["picture"]["number"] > number + 5 and s["source"]["position"] == 485.0 and s["picture"]["state"] == "both" and s["state"] == "steering", 5)
+    time.sleep(2)
+    before = run.state()
+    time.sleep(2)
+    after = run.state()
+    assert after["state"] == "steering" and not after["missing"] and after["source"]["position"] == 485.0, after["why"]
+    assert after["speed"] == before["speed"] > 10 and abs(after["wanted"] - before["wanted"]) < 0.3
+    print(f"    moved and found the lane after {took:.1f} s. Paused, it kept steering at {after['angle']:+.1f} degrees, wanted {after['wanted']:+.1f}")
+    run.post("/video", at=100.0)
+    run.until(lambda s: s["source"]["position"] == 100.0 and s["speed"] != after["speed"])
+    run.post("/video", paused=False)
+    run.until(lambda s: s["source"]["position"] > 101.5, 4)
+    run.post("/video", at=run.state()["source"]["length"] - 1)   # past its end it starts again
+    run.until(lambda s: 0 < s["source"]["position"] < 5, 5)
+    run.until(lambda s: s["speed"] < 5 and not s["missing"])
+
+
+def replay_switches_source(run):
+    run.on("push", push=1.0)
+    run.post("/source", test="")
+    run.until(lambda s: s.get("source", {}).get("test") == "" and "/nowhere" in s["error"], 20)
+    run.post("/source", test="drive_2026-12-22_09-54-51")   # without the car's messages
+    took = run.until(lambda s: s.get("source", {}).get("test") == "drive_2026-12-22_09-54-51" and s.get("picture"), 20)
+    run.until(lambda s: s["mode"] == "off" and s["speed"] > 26 and not s["missing"] and not s["error"])
+    run.post("/video", at=1000.0)
+    time.sleep(1)
+    assert not run.state()["missing"] and run.state()["speed"] > 26
+    print(f"    the other drive ran after {took:.1f} s")
+
+
 def try_one(name, port):
-    run = Running(name.startswith("driving_"), port)
+    run = Running(name.split("_")[0], port)
     try:
         TESTS[name](run)
         return True
@@ -232,7 +278,7 @@ def try_one(name, port):
         run.close()
 
 
-TESTS = {name: test for name, test in list(globals().items()) if name.startswith(("parked_", "driving_"))}
+TESTS = {name: test for name, test in list(globals().items()) if name.startswith(("parked_", "driving_", "replay_"))}
 
 if __name__ == "__main__":
     if len(sys.argv) == 2:   # one test, in this process. The port is free as long as every test has its own
@@ -243,7 +289,7 @@ if __name__ == "__main__":
     names = sys.argv[1:] or list(TESTS)
     # Each in its own process. Only two with video at a time, because each of those runs the network
     with ThreadPoolExecutor(8) as quick, ThreadPoolExecutor(2) as heavy:
-        runs = [(heavy if name.startswith("driving_") else quick).submit(subprocess.run, [sys.executable, __file__, name], capture_output=True, text=True) for name in names]
+        runs = [(quick if name.startswith("parked_") else heavy).submit(subprocess.run, [sys.executable, __file__, name], capture_output=True, text=True) for name in names]
         results = [r.result() for r in runs]
     for r in results:
         print(r.stdout + r.stderr, end="")
