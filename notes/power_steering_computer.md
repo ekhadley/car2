@@ -461,7 +461,9 @@ Toyota's [light kit instructions](https://www.toyotapartsdeal.com/resources/inst
 
 `drive.py` and the ESP's program in C replace `hold.py`, `passthrough.py`, `push.py`, `hold_angle.py` and `esp_main.py`, which are in `scratch/`. The C program is on the car's ESP since 2026-12-31. `fake_car.py` runs its real decision code in the tests at the desk.
 
-- **Install the ESP's program**, relays off: `cd ~/wgmn/car/firmware/esp && uvx --offline --python 3.13 platformio run -t upload`. Gale has everything for this without internet.
+- **Install the ESP's program**, relays off, car standing: `python tools/gale.py flash` from Tav, or on Gale `cd ~/wgmn/car/firmware/esp && uvx --offline --python 3.13 platformio run -t upload`. Gale has everything for this without internet.
+- **Version 2 of the program sends every reading of the sensor**, 1,000 per second, and its USB line runs at 460,800 baud. `drive.py` needs that version. Built and tested at the desk on 2026-12-31, but **not yet installed on the car's ESP**, so install it before the next test. Until then `drive.py` says that the ESP does not answer, and the steering stays stock.
+- **Glitches of the sensor's signals:** `drive.py` saves all readings in `data/drive_DATE.sensor.txt`, about 30 MB per hour, and reports a jump of over 200 mV within a millisecond. `tools/report.py` draws the 30 s around each one. The recording runs as long as `drive.py` does, also with the relays off. Each value is the average of 4 samples within about a third of a millisecond, so a break shorter than that looks smaller than it is.
 - **Go back to MicroPython:** `uvx --offline --python 3.13 esptool --port /dev/ttyUSB0 erase-flash`, the same with `write-flash 0x1000 ~/lanecam/esp/esp32_micropython_v1.29.0.bin`, then `uvx --offline --python 3.13 mpremote connect /dev/ttyUSB0 cp ~/lanecam/esp/esp_main.py :main.py`.
 - **Run it:** `drive.py`, see "Driving" in the README. Crash and hang, for the failure tests, are buttons under "Tests".
 
@@ -570,12 +572,26 @@ On an empty country road at 10 to 17 mph, hands off, with `scratch/measure_rolli
 - **Straight ahead** read +0.8 in `car.py`'s angle, at 34 to 67 mph (3 minutes). With 0 as the target the car drifted to the right.
 - **The motor's help** at each speed, compared with parked, is in `wheel.py`, from the drive there.
 
+### Why the rolling wheel overshoots, 2026-12-31
+
+From the tests above, with the model in `tools/bench.py`. An agent's analysis, not yet tried in the car.
+
+- **The push can't turn around fast enough (~80%).** In the test at 10:57:17 the wheel broke loose at about 60 degrees per second. The controller asked to brake 20 ms later, but at 15 Nm per second (`GROW` and `SHRINK` in `core.c`) the push needed another 0.16 s to change its direction. The wheel went 3.5 degrees too far meanwhile.
+- **The friction grows with the motor's force:** 0.17 of help, plus about 45% of the help itself. Such a model predicted the drives that it wasn't fitted to better than one with more friction at rest, in 3 of 3 drives. A worm gear between motor and column behaves like that (general knowledge).
+- **The car's messages are late:** the torque in `0x260` is about 13 ms old when Gale reads it (measured against the ESP), and the turning speed in `0x025` is evened out over about 24 ms (fitted).
+- **While the wheel speeds up, the sensor reads 0.7 Nm per 1,000 degrees/s²** of its own weight, against 0.5 parked. When the wheel brakes, that pushes on in the old direction.
+- **On the model, two changes help**, each alone: letting the push change by 40 Nm per second in place of 15 (average overshoot 0.1 degrees in place of 0.9), or `MAX_ACC` 30 in place of 80, so that the wanted angle moves more gently (also 0.1). The first costs a safeguard: a wrong push would reach 3 Nm in 0.08 s and not 0.2. The second costs quickness, and can be set while `drive.py` runs.
+- **How far to trust the model:** predicting each drive from the two others, it ranked the three versions of the controller correctly, but its average overshoot was 4.1, 3.4 and 0.7 degrees where the wheel did 9.5, 4.8 and 1.9. All tests were at 11 to 17 mph.
+
+**Gale slept during the restart at 10:46.** Only `drive.py` kept it awake with the lid closed, so ending it to restart it suspended Gale in the same second, until the lid was opened 90 s later. The recorder now holds Gale awake by itself.
+
 ### Next steps
 
 In no fixed order. What the road and empty lot tests show will change this list.
 
 - Pull the ESP's USB cable during a push, with the new programs.
-- Add the sticking to the model of the rolling wheel, and find gains again. Everything so far is from 10 to 17 mph.
+- Install version 2 of the ESP's program, repeat the failure tests with it (program error, hang, pulled USB cable), and knock on the box with the engine on in Park, to see the glitch that cut the assist.
+- Try `MAX_ACC` 30 in the rolling tests, and test at higher speeds. Everything so far is from 10 to 17 mph.
 - Decide how much more than 3 Nm to allow. The outputs reach about 5, shared with the driver's torque.
 - Turn the ignition off during pass-through, leave the ESP plugged in for a minute, and look for a fault at the next start.
 - Failures not tried yet: a sensor wire opens, and the ESP dies while the driver is turning the wheel.
@@ -696,7 +712,7 @@ What can go wrong, how sure we are, and what avoiding it would cost.
 
 These need road tests, and the answers will change with what we learn.
 
-- **Calibrating itself** (Ethan's idea, 2026-12-31). About 30 seconds of driving would measure torque and how the wheel responds, that would be used for the drive, and it would be updated live when it turns out to be off. The road, the camera's position and the torque sensor can all shift between drives, and the gains found at 12 mph don't have to hold at other speeds. The model in `scratch/fit_loop.py` has about seven numbers, and these could be what it learns.
+- **Calibrating itself** (Ethan's idea, 2026-12-31). About 30 seconds of driving would measure torque and how the wheel responds, that would be used for the drive, and it would be updated live when it turns out to be off. The road, the camera's position and the torque sensor can all shift between drives, and the gains found at 12 mph don't have to hold at other speeds. The model in `tools/bench.py` has seven numbers, and these could be what it learns.
 - **Handing over between the driver and the program.** `hold_angle.py` drops its push all at once at 2.5 Nm. That is simple and clear, but gives a small jerk and has to be switched on again. The push could instead fade as the driver pushes and come back afterwards. Then small corrections don't end it, but it is less clear who is steering. Ethan doesn't want every touch of the wheel to switch it off.
 - **The brake.** Switching off at the brake is familiar and always within reach, but it ends lane keeping every time the car slows down. Staying on needs another quick way to switch off. The cruise control main switch, the blinkers and the pedals can all be read from the bus.
 - **How much force and angle to allow** on the road.

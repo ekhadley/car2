@@ -78,11 +78,11 @@ def drive_state():
 def sample(state):
     battery = Path("/sys/class/power_supply/BAT0")
     temperatures = [int(p.read_text()) / 1000 for p in Path("/sys/class/hwmon").glob("*/temp1_input") if (p.parent / "name").read_text().strip() == "amdgpu"]
-    wifi = [line.split() for line in Path("/proc/net/wireless").read_text().splitlines()[2:]]
+    networks = subprocess.run(["nmcli", "-t", "-f", "ACTIVE,SIGNAL", "device", "wifi", "list", "--rescan", "no"], capture_output=True, text=True).stdout.split()
     picture = (state or {}).get("picture") or {}
     return {
         "battery": int((battery / "capacity").read_text()), "battery_status": (battery / "status").read_text().strip(), "watts": round(int((battery / "power_now").read_text()) / 1e6, 1),
-        "wifi_dbm": float(wifi[0][3]) if wifi else None, "temperature": max(temperatures, default=None), "load": float(Path("/proc/loadavg").read_text().split()[0]),
+        "wifi_percent": next((int(n.split(":")[1]) for n in networks if n.startswith("yes")), None), "temperature": max(temperatures, default=None), "load": float(Path("/proc/loadavg").read_text().split()[0]),
         "devices": sorted(set(connected().values()) & set(DEVICES.values())),
         "drive": state and {**{k: state.get(k) for k in ("name", "mode", "speed", "lost", "garbled", "readings_lost", "longest", "slowest", "error")}, "pictures_per_second": picture.get("rate"), "picture_delay": picture.get("delay")},
     }

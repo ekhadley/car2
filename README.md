@@ -11,7 +11,9 @@ Status on 2026-12-31: **everything is connected in one program, `drive.py`. It t
 
 ## Driving
 
-On Gale, in `~/wgmn/car`: `.venv/bin/python live/drive.py`, then open http://localhost:7441. The page also opens on the phone over Tailscale. The docstring of `drive.py` has the options.
+From Tav: `python tools/gale.py start` brings the committed code to Gale, starts everything there and says what is wrong, if anything. `status`, `stop`, `fetch` (copies the recordings) and `flash` (installs the ESP's program) work the same way. On Gale itself, `.venv/bin/python live/start.py` starts what is there. The page is http://localhost:7441, and it also opens on the phone over Tailscale. The docstring of `drive.py` has the options.
+
+`recorder.py` runs next to `drive.py`. It keeps Gale awake with the lid closed, and records lost USB connections, the network, sleep and the battery. When a device drops out it plays two low tones, and if the car stands still it also sends a message to the phone. **Run `tools/gale.py stop` after a drive, or Gale stays awake and empties its battery.**
 
 - **Modes:** Off (relays off), Pass through, and Follow lane. The cruise control main switch also starts and ends lane following. Two test modes hold an angle or push with a fixed torque, also while parked.
 - **What it does when you steer or brake** can be switched on the page, because it isn't decided yet: give way and come back, or stop; go on, or wait.
@@ -21,9 +23,9 @@ On Gale, in `~/wgmn/car`: `.venv/bin/python live/drive.py`, then open http://loc
 - **In pass-through it still shows the angle that it would steer to**, next to the real one. That compares it with the driver without letting it steer.
 - **At the desk:** `python live/drive.py --test drive_2026-12-25_09-47-08 --at 440` plays a recorded drive, with a pretend car and ESP. "Source" on the page switches between the recorded drives and the real camera and car, and the bar under the picture pauses and moves the recording. The menu lists the drives in `data/` that have a `DRIVE.aim.json`, which `drive.py` writes with each recording. For any other drive, `calibrate.py --old` writes it. It plays only the parts listed in `data/DRIVE.parts.json`, if there is one. The night drive of 2026-12-30, 17:08:30, is joined from the usable stretches of ten recordings, because the camera's USB connection kept dropping. Its car log is cut to match.
 - **After the camera was moved:** record a few minutes of straight road, then `python live/calibrate.py data/DRIVE.mkv --start S --end S`. When the camera points far from where it did on the first drive, it needs a rough shift too (`--near`, explained in its docstring). In the drive of 2026-12-25 the camera pointed 14 pixels to the side, and the wanted angle was wrong by 2 to 3 degrees until that was corrected.
-- **Afterwards:** copy `data/drive_DATE.*` to Tav and run `python video/finish.py data/drive_DATE.mkv`. The viewer then shows the drive with the real wheel angle, the pushes and when it was steering.
+- **Afterwards:** `python tools/gale.py fetch`, then `python tools/report.py` for faults, dropouts, tests and plots of the newest drive. After `python video/finish.py data/drive_DATE.mkv`, the viewer shows the drive with the real wheel angle, the pushes and when it was steering.
 
-**Folders:** `live/` holds everything that runs in the car, `video/` the tools for recorded drives, `scratch/` tests and one-off scripts, `firmware/esp/` the ESP's program, and `board/` the circuit board. Scripts are started from the project's folder. `video/` and `scratch/` use modules from `live/`, never the other way round.
+**Folders:** `live/` holds everything that runs in the car, `tools/` what is used on Tav around a drive, `video/` the tools for recorded drives, `scratch/` tests and one-off scripts, `firmware/esp/` the ESP's program, and `board/` the circuit board. Scripts are started from the project's folder. `video/` and `scratch/` use modules from `live/`, never the other way round.
 
 | In `live/` | Job |
 |---|---|
@@ -33,6 +35,7 @@ On Gale, in `~/wgmn/car`: `.venv/bin/python live/drive.py`, then open http://loc
 | `wheel.py` | turns a wanted angle into a push |
 | `car.py`, `can_adapter.py` | read the car's messages |
 | `esp_link.py`, `firmware/esp/` | the ESP and its program |
+| `start.py`, `recorder.py` | start it all on Gale, and record what goes on around it |
 | `recordings.py` | finds the recorded drives that can be played |
 | `fake_car.py`, `test_drive.py` | the pretend car, and tests of the whole program with it, including failures |
 
