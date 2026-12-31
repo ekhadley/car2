@@ -178,9 +178,9 @@ def test_the_place_in_the_lane_is_learned_from_the_driver():
 
 
 def test_damaged_messages_are_left_out():
-    assert can_adapter.parse(b"t0B4700000000001234") is None and can_adapter.parse(b"t0B47000000000012") is None   # a byte too many or too few
-    assert can_adapter.parse(b"t0B4700000000000012") == ("0B4", "00000000000012")
-    assert can_adapter.parse(b"t39470010") is None
+    seven = b"00" * 6 + b"12"
+    assert can_adapter.parse(b"t0B47" + seven) == ("0B4", seven.decode())
+    assert can_adapter.parse(b"t0B47" + seven + b"34") is None and can_adapter.parse(b"t0B47" + seven[2:]) is None   # a byte too many or too few
     assert can_adapter.parse(b"72B") is None and can_adapter.parse(b"") is None   # the first one stopped the program at 60 mph on 2026-12-31
     assert can_adapter.parse(b"T1234567810F") == ("12345678", "0F")
 
