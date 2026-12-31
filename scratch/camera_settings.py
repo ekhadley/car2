@@ -1,7 +1,7 @@
-"""Try the camera with different settings and count the pictures that it loses: python scratch/camera_settings.py [--seconds 20] [--camera /dev/videoN]
+"""Try the camera with different settings and count the pictures that it loses: python scratch/camera_settings.py [--seconds 20] [--only NAMES] [--camera /dev/videoN]
 
 Run it on Gale, with the car parked and drive.py stopped (tools/gale.py stop), because only one program can use the camera. Point it at what the camera sees on the road: it loses pictures when there is little detail in view.
-For each setting it prints the pictures per second, how many arrived empty, the gaps of over 60 ms, the size of the pictures, and how bright and how long exposed they were. At 60 pictures per second the exposure can be 1/60 s at most, which matters in the dark.
+For each setting it prints the pictures per second, how many arrived empty, the gaps of over 60 ms, the size of the pictures, and how bright and how long exposed they were. The camera has at most 30 pictures per second, at every size.
 The first setting is the one that drive.py uses, and it comes again at the end, in case the view or the light changed meanwhile. The last picture of each goes to data/camera_NAME.jpg.
 """
 import argparse
@@ -15,9 +15,12 @@ import numpy as np
 DATA = Path(__file__).parent.parent / "data"
 SETTINGS = [   # name, size, pictures per second, sharpness. 128 is the camera's default
     ("now", "1280x720", 30, 128),
-    ("60 per second", "1280x720", 60, 128),
     ("sharper", "1280x720", 30, 255),
     ("full HD", "1920x1080", 30, 128),
+    ("1024", "1024x576", 30, 128),
+    ("1600", "1600x896", 30, 128),
+    ("softer", "1280x720", 30, 0),
+    ("20 per second", "1280x720", 20, 128),
     ("now again", "1280x720", 30, 128),
 ]
 
@@ -54,11 +57,10 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--seconds", type=float, default=20)
     ap.add_argument("--camera", type=Path)
+    ap.add_argument("--only", help="names from SETTINGS, with commas between")
     args = ap.parse_args()
     camera = args.camera or find_camera()
-    formats = control(camera, "--list-formats-ext")
-    print(formats[formats.index("MJPG"):])
-    for name, size, rate, sharpness in SETTINGS:
+    for name, size, rate, sharpness in [s for s in SETTINGS if not args.only or s[0] in args.only.split(",")]:
         control(camera, "-c", f"sharpness={sharpness}")
         found, jpeg = watch(camera, size, rate, args.seconds)
         found = found[found[:, 0] > found[0, 0] + 2]   # it settles first
