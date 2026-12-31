@@ -1,9 +1,11 @@
-"""Tests of the tools, without the car or Gale: python tools/test_tools.py"""
+"""Tests of the tools and of how drive.py reads the camera, without the car or Gale: python tools/test_tools.py"""
 import json
+import sys
 
 import numpy as np
 
 import bench
+import drive
 import logs
 import wheel
 from recorder import Events
@@ -75,6 +77,27 @@ def test_problems_are_named():
     assert problems(None, []) == ["drive.py does not answer"]
     assert problems({"error": "", "source": {"test": ""}}, ["car", "esp"]) == ["drive.py is still starting"]
     assert len(problems(state | {"missing": ["025"], "warning": True, "picture": {}, "esp": "fault"}, ["camera"])) == 4
+
+
+def camera_sends(*jpegs):
+    """What drive.py makes of these pictures from ffmpeg."""
+    stream = b"".join(b"--ffmpeg\r\nContent-type: image/jpeg\r\nContent-length: %d\r\n\r\n%s\r\n" % (len(jpeg), jpeg) for jpeg in jpegs)
+    return drive.pictures([sys.executable, "-c", f"import sys; sys.stdout.buffer.write({stream!r})"])
+
+
+def test_an_empty_picture_is_left_out():
+    assert list(camera_sends(b"one", b"", b"two\r\n", b"", b"", b"three")) == [b"one", b"two\r\n", b"three"]
+
+
+def test_only_empty_pictures_are_an_error():
+    found = camera_sends(b"one", *[b""] * drive.MOST_EMPTY)
+    assert next(found) == b"one"
+    try:
+        next(found)
+    except AssertionError as error:
+        assert "empty pictures in a row" in str(error)
+    else:
+        raise AssertionError("it did not give up on the camera")
 
 
 if __name__ == "__main__":

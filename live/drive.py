@@ -57,6 +57,7 @@ PROJECT = HERE.parent
 DATA = PROJECT / "data"
 PORT = 7441
 PERIOD = 0.02
+MOST_EMPTY = 30       # empty pictures in a row, about 1 second, before it gives up on the camera. Claude's guess
 CAR_LOG_AFTER = 20    # seconds for which the car's messages are still recorded after an error. A steering fault shows in 0x394 every 0.3 s
 ADJUSTABLE = ("KP", "KI", "KD", "KH", "KF", "LEAD", "CLOSE", "MAX_RATE", "MAX_ACC")   # of wheel.py, while it runs
 UNCLEAR = 1.0         # seconds after which it warns while steering: with our network without both lines, with openpilot's model unsure of both. Later it has to stop
@@ -112,6 +113,8 @@ def camera_command(args, name):
 
 
 def pictures(command):
+    """The pictures that ffmpeg passes on. A picture that was damaged on the USB line arrives empty, and is left out."""
+    empty = 0
     shared.camera = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, start_new_session=True)
     stream = shared.camera.stdout
     while line := stream.readline():
@@ -120,7 +123,14 @@ def pictures(command):
         size = int(line.split(b":")[1])
         while stream.readline().strip():
             pass
-        yield stream.read(size)
+        jpeg = stream.read(size)
+        if jpeg:
+            empty = 0
+            yield jpeg
+        else:
+            empty += 1
+            print(time.strftime("%H:%M:%S"), "the camera sent an empty picture", flush=True)
+            assert empty < MOST_EMPTY, f"the camera sent {empty} empty pictures in a row"
 
 
 def show(jpeg, cut=0):
