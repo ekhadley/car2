@@ -2,10 +2,10 @@
 
 A webcam finds the lane, and the car's own power steering motor turns the wheel by a few degrees to stay in it. The car is a 2015 RAV4 LE (FWD, built in Japan) and the target is mostly straight roads. The goal is hands-off lane keeping: the driver watches the road, keeps their hands off the wheel, and takes over when needed. The older version, for another car, is `ekhadley/car` on GitHub: yellow color threshold plus PID.
 
-Status on 2026-12-31: **everything is connected in one program, `drive.py`. It steers the parked car, and has not steered a moving one.**
+Status on 2026-12-31: **everything is connected in one program, `drive.py`. It turns the wheel of the parked and the slowly rolling car, and has not followed a lane on a road.**
 
 - **Seeing the lane** works on recorded video, and live on Gale at about 18 pictures per second.
-- **Steering** works in the parked car: pushes, holding an angle, and the driver taking over. The car was driven in pass-through on 2026-12-31 without a fault. It has never moved with an added push. See `notes/power_steering_computer.md`.
+- **Steering** works in the parked car: pushes, holding an angle, and the driver taking over. On 2026-12-31 it also held wheel angles at 10 to 17 mph on an empty road. See `notes/power_steering_computer.md`.
 
 [`notes/steering_system.html`](notes/steering_system.html) shows how the parts of the planned system fit together, how far each one is, and what is still open. It is a living document: update it once something is solid, not during testing.
 
@@ -111,7 +111,7 @@ The two wrong ones, at 4:32 and 17:26, are where the right edge leads away at a 
 
 The steering hardware has its own list, in `notes/power_steering_computer.md`. On the software side:
 
-1. **Try a push while rolling**, in an empty lot, and set the gains in `live/wheel.py` for a moving car.
+1. **Let the steering calibrate itself** (Ethan's idea, see "Open design questions" in the notes). The wheel still sticks and jumps with the present gains in `live/wheel.py`.
 2. **Record a drive with the new camera mount**, in daylight. The camera is calibrated from the night drive of 2026-12-30, and its USB connection kept dropping there.
 3. **Compare the wanted angle with the driver's** on that drive, then tune: look-ahead time, limits, and whether it weaves.
 4. **How handing over and braking should work:** try both choices on the road.

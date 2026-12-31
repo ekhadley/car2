@@ -2,7 +2,7 @@
 
 Status on 2026-12-31. **`drive.py` and the ESP's C program steer the parked car**, and hold angles without swinging. The route is option E: an ESP32 sits between the torque sensor and the steering computer. It copies the driver's own push, so the power assist feels normal, and adds a push of up to 3 Nm. The car's own motor then turns the wheel, holds an angle, and gives way when the driver pushes back. No new computer, and nothing on the steering wheel.
 
-The car was driven in pass-through on 2026-12-31. It has never moved with an added push. Two relays connect the sensor straight to the computer when the ESP stops, and in the parked car a crash and a freeze went without a fault, also during a push. Percentages are Claude's guesses. For the limits and where they come from, see "Limits in the programs", and for what can go wrong, "Risks".
+The car was driven in pass-through on 2026-12-31, and at 10 to 17 mph the program turned the wheel and held angles. It has not followed a lane. Two relays connect the sensor straight to the computer when the ESP stops, and in the parked car a crash and a freeze went without a fault, also during a push. Percentages are Claude's guesses. For the limits and where they come from, see "Limits in the programs", and for what can go wrong, "Risks".
 
 ## The idea
 
@@ -552,12 +552,30 @@ Engine on, in Park, hands off unless it says otherwise. Data: `data/*_2026-12-31
 
 **3 Nm may be too little at speed** (calculated): above 50 mph it gives about as much help as 1.4 Nm does parked.
 
+### First pushes in a rolling car, 2026-12-31
+
+On an empty country road at 10 to 17 mph, hands off, with `scratch/measure_rolling.py`. Logs on Gale: `drive_2026-12-31_10-23-55`, `10-48-04` and `10-55-17`, about. No fault, no lost message. The driver took over several times with about 2 Nm, and the push let go each time.
+
+| Test | Result |
+|---|---|
+| Push of 1 Nm | nothing to the left, 7 degrees to the right |
+| Push of 1.5 Nm | 10 degrees left, 21 right |
+| Hold 5 degrees each way, gains from the parked car | overshot by 6 to 13 degrees, then settled |
+| The same, gains from a first model | overshot by 6 to 7, settled in about 1 s |
+| The same, with a smooth wanted angle and gains from the model with the controller in the loop | overshot by 0 to 1.3 to the left and 2.4 to 3.5 to the right |
+| Hold 10 degrees each way, same settings | overshot by 2.7 left and 4.9 right |
+
+- **The rolling wheel is much lighter than the parked one:** friction about 0.2 to 0.3 of help (in thousands), against roughly 1.2 to 2 parked.
+- **The last model predicted 0.3 degrees of overshoot, and it was up to 5.** In the logs the wheel sticks and then jumps, by 3 to 7 degrees at a time, and it stayed up to 1.7 degrees off the wanted angle. The model has the same friction for a still and a moving wheel, which is the likely reason (~75%, an agent's reading).
+- **Straight ahead** read +0.8 in `car.py`'s angle, at 34 to 67 mph (3 minutes). With 0 as the target the car drifted to the right.
+- **The motor's help** at each speed, compared with parked, is in `wheel.py`, from the drive there.
+
 ### Next steps
 
 In no fixed order. What the road and empty lot tests show will change this list.
 
 - Pull the ESP's USB cable during a push, with the new programs.
-- Measure how the wheel answers to pushes while rolling, and set the gains in `wheel.py` for it.
+- Add the sticking to the model of the rolling wheel, and find gains again. Everything so far is from 10 to 17 mph.
 - Decide how much more than 3 Nm to allow. The outputs reach about 5, shared with the driver's torque.
 - Turn the ignition off during pass-through, leave the ESP plugged in for a minute, and look for a fault at the next start.
 - Failures not tried yet: a sensor wire opens, and the ESP dies while the driver is turning the wheel.
