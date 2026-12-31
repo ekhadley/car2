@@ -1,6 +1,6 @@
 """Runs on Gale for as long as the car's USB cable is plugged in, so that nobody has to touch the laptop. The systemd unit car-plug does this when one of the car's devices appears (90-car.rules).
 
-It keeps Gale awake with its lid closed, starts drive.py and recorder.py, and starts drive.py again when it failed. Once the engine is on, it switches pass-through on, so that cruise control can start the lane keeping. It says how it is with a voice.
+It keeps Gale awake with its lid closed, starts drive.py and recorder.py, and starts drive.py again when it failed. Once the engine is on, it switches pass-through on, so that cruise control can start the lane keeping. It says how it is with a voice, and opens the dashboard in Firefox whenever the lid is open or gets opened.
 When the cable is unplugged while the car stands still, it ends everything, and Gale sleeps if its lid is closed. When that happens while driving, it waits for the cable and brings everything back, also while the car moves (Ethan's choice).
 
 The spoken sentences are in live/voice/. After a change of PHRASES, run python tools/make_voice.py.
@@ -119,14 +119,35 @@ def set_loudness(volume, muted):
     subprocess.run(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", str(int(muted))], check=True)
 
 
+def lid_open():
+    return "open" in next(Path("/proc/acpi/button/lid").glob("*/state")).read_text()
+
+
+def show_dashboard():
+    """Go to its window, or open one. Firefox runs as a unit of its own, or it would end together with this program."""
+    windows = json.loads(subprocess.run(["hyprctl", "clients", "-j"], capture_output=True, text=True, check=True).stdout)
+    if old := [w["address"] for w in windows if w["class"] == "firefox" and w["title"].startswith("Lane keeping")]:
+        subprocess.run(["hyprctl", "dispatch", f'hl.dsp.focus({{ window = "address:{old[0]}" }})'], check=True)
+    else:
+        subprocess.run(["systemd-run", "--user", "--quiet", "--collect", "firefox", "--new-window", start.ADDRESS], check=True)
+
+
 def watch():
     plug = Plug()
+    shown = False   # the dashboard, since the lid was opened
     said, news, since = None, None, time.monotonic()
     while True:
         now = time.monotonic()
         here = start.devices()
         stuck = "CAN adapter" not in here and subprocess.run(["lsusb", "-d", BOOTLOADER], stdout=subprocess.DEVNULL).returncode == 0
-        do, how = plug.step(now, here, stuck, start.state())
+        s = start.state()
+        do, how = plug.step(now, here, stuck, s)
+        if not lid_open():
+            shown = False
+        elif s and not shown:
+            print("shows the dashboard", flush=True)
+            show_dashboard()
+            shown = True
         if do:
             print(do, flush=True)
         if do == "start":

@@ -51,6 +51,8 @@ def until(wanted, seconds=20):
         time.sleep(0.05)
 
 
+lid = True
+plug.lid_open, plug.show_dashboard = lambda: lid, lambda: note("(dashboard)")
 start.ADDRESS, start.devices, start.start_drive, plug.say = f"http://127.0.0.1:{PORT}", lambda: there, start_drive, say
 mode = lambda: (start.state() or {}).get("mode")
 try:
@@ -72,10 +74,14 @@ try:
     car.say("0B4", FakeCar.steady(0.0)[1][2])
     until(lambda: start.state()["speed"] == 0)
     note("(the car stands still)")
+    assert heard.count("(dashboard)") == 1, heard
+    lid = False
+    time.sleep(1)
+    lid = True
     time.sleep(1)
     disconnect()
     until(lambda: not watching.is_alive())
-    assert heard.count("(starts drive.py)") == 2 and heard[-1] == "ended", heard
+    assert heard.count("(starts drive.py)") == 2 and heard.count("(dashboard)") == 2 and heard[-1] == "ended", heard
     print("ok")
 finally:
     if process:

@@ -15,6 +15,7 @@ Status on 2026-12-31: **everything is connected in one program, `drive.py`. On 2
 
 - **Gale has to be asleep, not shut down.** Plugging something in doesn't turn it on.
 - **When the cable comes out while driving** and goes back in, everything comes back, also while the car moves (Ethan's choice). It steers again after cruise control is set again. The relays have not been switched on in the moving car yet.
+- **The dashboard opens in Firefox** on Gale when the lid is open, or once it gets opened. On the phone it is at `http://gale:7441`.
 - **It sets Gale's volume to 100%** while the cable is plugged in, so that the warnings can be heard, and puts it back afterwards.
 - **Video** can be switched off on the dashboard, from the next start on. It is about 31 GB per hour. The other recordings are about 0.3 GB per hour and go on, and so does the learning.
 - **Setting this up:** `python tools/gale.py install`, and then the command that it prints, which needs Gale's password.
