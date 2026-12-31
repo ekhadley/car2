@@ -598,7 +598,19 @@ From the tests above, with the model in `tools/bench.py`. An agent's analysis, n
 **What it learns since then** (`Learned` in `wheel.py`, `Place` in `steer.py`): when the wheel stays behind the wanted angle, the parts of the push that should have moved it grow: the pull toward the center at that speed, the friction and the steady pull. That needs no test movements. On the model at 56 mph, with a friction of 0.17 and starting from zero, the wheel came about 0.45 s late after 2 to 3 minutes in place of 1.34 s (`tools/learning.py`). With the camera's pictures in the loop the car moved over to its place in about 60 s (`scratch/simulate_learning.py`).
 
 - **Limits:** every learned value has one, and with all of them at the limit the model still followed the lane. The learned friction tends to come out too high, because the wheel is always a little late.
-- **Second try, 15:51** (`data/*_2026-12-31_15-50-29*`): 15 s at 28 to 35 mph, with a version that pushed against friction at every change of the wanted angle. The wheel shook about 1.5 times a second, in bursts of up to 1.8 degrees (standard deviation), and the learned friction grew from 0.20 to 0.25 meanwhile. The model shook in the same way. That is why friction follows only slow movements now (`SLOW`), shrinks when the wheel shakes (`SHAKING`), and `KP` is 0.15. On the model this brought the shaking from about 2 degrees to 0.4 or less, and cost some quickness. Not yet tried on the road.
+- **Second try, 15:51** (`data/*_2026-12-31_15-50-29*`): 15 s at 28 to 35 mph, with a version that pushed against friction at every change of the wanted angle. The wheel shook about 1.5 times a second, in bursts of up to 1.8 degrees (standard deviation), and the learned friction grew from 0.20 to 0.25 meanwhile. The model shook in the same way. That is why friction follows only slow movements now (`SLOW`), shrinks when the wheel shakes (`SHAKING`), and `KP` is 0.15. On the model this brought the shaking from about 2 degrees to 0.4 or less, and cost some quickness.
+- **Third try, on the way home at 16:00** (`data/*_2026-12-31_15-58-47*`), with the calmer version: 241 s of lane following, 157 s of them above 50 mph. No steering fault. Ethan called it seamless.
+
+| | First run, 15:38 | Way home, 16:00 |
+|---|---|---|
+| Wheel late, above 50 mph | 0.82 s | 0.58 s |
+| Wheel off the wanted angle on average, above 50 mph | 0.58 degrees | 0.41 |
+| Sway in the lane quicker than 10 s, above 50 mph | 0.127 m | 0.124 m |
+| Slower drift in the lane, above 50 mph | 0.077 m | 0.116 m |
+| Seconds with shaking over 0.8 degrees, 28 to 40 mph | 7% (43% in the second try) | 0% of 41 s |
+
+- **Still open from that run:** the sway in the lane is hardly smaller, although the wheel follows better. The slow drift is larger, perhaps because the place in the lane is now learned at the same time (a guess). At 28 to 40 mph the car was 0.3 m left of its learned place: the correction (`bend`) that it had learned at 55 mph was to the left, and changes slowly. At 24 mph it shook a little in 12 s of steering.
+- **Learned at 55 mph:** spring 0.20 to 0.25, close to its limit of 0.25, and friction 0.25, at its limit.
 
 ### How openpilot steers and calibrates itself
 

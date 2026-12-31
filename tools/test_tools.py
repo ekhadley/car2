@@ -117,6 +117,7 @@ def test_the_place_in_the_lane_is_learned_from_the_driver():
 
 def test_a_stuck_exposure_is_corrected():
     assert drive.better_exposure(120, 12) is None
+    assert drive.better_exposure(50, 5) is None   # facing the low sun, and good enough
     assert drive.better_exposure(10, 330) is None   # night
     assert 15 < drive.better_exposure(28, 3) < 30   # as it was stuck on 2026-12-31
     assert 10 < drive.better_exposure(173, 26) < 20
