@@ -4,7 +4,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define VERSION 1
+#define VERSION 2
+#define BLOCK 20   // sensor readings that go to the laptop in one line
 
 enum { OFF, SWITCHING, PASS, FAULT };                              // modes. OFF and FAULT: relays off, the sensor is connected to the computer
 // start: switch the relays on. on: set the push, only while they are on, so that an ESP that restarted by itself stays off. ask: change nothing
@@ -28,7 +29,16 @@ typedef struct {
     bool sensor_ok;
 } Core;
 
+// Every reading of the sensor, one per millisecond, for the laptop's log
+typedef struct {
+    uint32_t start_ms;        // since the ESP started, of the first one
+    int mode, count;          // the mode at the last one
+    uint16_t red[BLOCK], green[BLOCK];   // mV at the pins
+} Readings;
+
 void core_start(Core *core, uint32_t now);
 void core_step(Core *core, uint32_t now, int red, int green, const Command *command);   // command is NULL when no new one came
 bool parse_command(const char *line, Command *command);                                 // false if the line is garbled
+bool collect(Readings *readings, const Core *core, uint32_t uptime_ms);                 // adds the core's last reading. True when that filled the block, and the next call starts a new one
+int format_readings(char *text, int size, const Readings *readings);
 int format_status(char *text, int size, const Core *core, int slowest, uint32_t uptime_ms, int reset_reason);

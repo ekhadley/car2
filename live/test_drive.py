@@ -159,6 +159,7 @@ def parked_sensor_wire_opens(run):
     run.car.sensor_broken = True
     run.until(lambda s: s["mode"] == "off")
     assert not run.car.esp.core.relays and "add up" in run.state()["why"]
+    assert any("jumped by" in text for _, text in run.state()["events"]) and run.state()["readings_lost"] == 0
 
 
 def parked_garbled_answers(run):

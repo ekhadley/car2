@@ -96,6 +96,7 @@ class FakeCar:
 
     def restart_esp(self, reset_reason=1):
         self.esp, self.esp_started, self.reset_reason, self.text = esp_core.Esp(self.now()), time.monotonic(), reset_reason, b""
+        self.collected = 0          # milliseconds of sensor readings sent since it started
 
     @staticmethod
     def now():
@@ -149,6 +150,10 @@ class FakeCar:
                         if random.random() < self.garble:
                             answer[random.randrange(len(answer))] = 0x7E
                         write(self.esp_port, bytes(answer))
+                while self.collected < int(1000 * (now - self.esp_started)):
+                    self.collected += 1
+                    if line := self.esp.collect(self.collected):
+                        write(self.esp_port, line)
             # the bus
             asked = read(self.can_port)
             if b"V\r" in asked:

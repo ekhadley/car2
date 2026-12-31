@@ -1,7 +1,12 @@
 """Tests of the ESP's decisions, on this computer: python firmware/esp/test_core.py"""
 import random
+import sys
+from pathlib import Path
 
 from esp_core import FAULT, OFF, PASS, SWITCHING, Esp, parse, signed_line
+
+sys.path.insert(0, str(Path(__file__).parent.parent.parent / "live"))
+from esp_link import parse_line
 
 REST = (1748, 1766)  # mV of red and green for about 0 Nm
 
@@ -162,6 +167,20 @@ def test_garbled_commands_are_refused():
         assert found is None or (found.number, found.kind, round(found.push, 3)) == (123, 2, -1.5), bytes(bad)
     for line in (b"", b"*", b"*0000", b"hello", b"1 on 5"):
         assert parse(line) is None
+
+
+def test_every_reading_reaches_the_laptop():
+    esp, rng, sent, lines = Esp(), random.Random(3), [], []
+    esp.step(0, *REST, START)
+    for i in range(1, 2001):
+        sent.append((i, rng.randint(0, 3300), rng.randint(0, 3300)))
+        esp.step(i * 1000, *sent[-1][1:])
+        if line := esp.collect(i):
+            lines.append(line)
+    assert len(lines) == 100 and max(map(len, lines)) < 160
+    got = [parse_line(line.rstrip(b"\n")) for line in lines]
+    assert [(g.start + k, g.red[k], g.green[k]) for g in got for k in range(20)] == sent
+    assert parse_line(lines[0].replace(b"r", b"x", 1).rstrip(b"\n")) is None
 
 
 if __name__ == "__main__":

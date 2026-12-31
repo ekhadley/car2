@@ -19,6 +19,8 @@ It writes to data/:
     drive_DATE.mkv             the camera's own pictures
     can_DATE.log               every message from the car, as canlog.py writes them
     drive_DATE.control.csv     one line per decision, 50 per second
+    drive_DATE.settings.jsonl  the version of the code and the settings of wheel.py, at the start and after each change. tools/bench.py replays the tests with them
+    drive_DATE.sensor.txt      every reading of the torque sensor, 1,000 per second, as the ESP sent them after the time when they arrived (esp_link.py reads them)
     drive_DATE.lanes.jsonl     one line per picture that was looked at. finish.py turns these files into a run for viewer.py
 """
 import argparse
@@ -47,7 +49,7 @@ import track
 import wheel
 from can_adapter import Adapter
 from car import Car
-from esp_link import RESETS, Esp
+from esp_link import JUMP, RESETS, Esp
 from pilot import Pilot
 
 HERE = Path(__file__).parent
@@ -55,6 +57,7 @@ PROJECT = HERE.parent
 DATA = PROJECT / "data"
 PORT = 7441
 PERIOD = 0.02
+ADJUSTABLE = ("KP", "KI", "KD", "KH", "KF", "LEAD", "CLOSE", "MAX_RATE", "MAX_ACC")   # of wheel.py, while it runs
 UNCLEAR = 1.0         # seconds after which it warns while steering: with our network without both lines, with openpilot's model unsure of both. Later it has to stop
 MOST_LANE_AGE = 0.4   # seconds since the camera took the picture that the wanted angle comes from. Usual is about 0.1
 ROWS = np.array([round(lanes.VIEW[1] + a * lanes.VIEW[3]) for a in lanes.ROW_ANCHORS[::2]], float)
@@ -317,7 +320,7 @@ def control(args, parts, name):
     car = Car()
     esp = adapter = None
     events = collections.deque(maxlen=30)
-    log = can_log = None
+    log = can_log = sensor_log = None
 
     def say(text):
         events.append([time.time(), text])
@@ -335,13 +338,22 @@ def control(args, parts, name):
             esp.send("ask")
             time.sleep(0.1)
             esp.read(time.monotonic())
+        sensor_log = open(DATA / f"drive_{name}.sensor.txt", "w") if args.record else None
         say(f"ESP: {esp.status.mode}, last start: {RESETS.get(esp.status.reset, esp.status.reset)}")
+    settings = open(DATA / f"drive_{name}.settings.jsonl", "w", buffering=1) if args.record else None
+
+    def note_settings():
+        if settings:
+            settings.write(json.dumps({"t": time.time(), "commit": commit} | {key: getattr(wheel, key) for key in ADJUSTABLE}) + "\n")
+
+    commit = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+    note_settings()
     pilot = Pilot("pass" if esp and esp.status.mode == "pass" else "off")
     if args.record:
         log = csv.writer(open(DATA / f"drive_{name}.control.csv", "w", buffering=1 << 14))
         log.writerow("time mode state share wanted target angle turning speed asked push hands seen assist esp black white red green slowest brake blinker gear lane_age".split())
     before, last_state, cruise, uptime = time.monotonic(), pilot.state, None, 0
-    next_tick, longest, shown, warned = before, 0.0, 0.0, -1e9
+    next_tick, longest, shown, warned, jumped = before, 0.0, 0.0, -1e9, -1e9
     try:
         while True:
             next_tick = max(next_tick + PERIOD, time.monotonic())
@@ -367,6 +379,13 @@ def control(args, parts, name):
                     if status.uptime < uptime:
                         say(f"the ESP restarted: {RESETS.get(status.reset, status.reset)}")
                     uptime = status.uptime
+                lines, largest = esp.take_readings()
+                if sensor_log:
+                    sensor_log.writelines(f"{clock:.4f} {line}\n" for line in lines)
+                if largest > JUMP:
+                    if now - jumped > 1:
+                        say(f"the torque sensor's signal jumped by {largest} mV within a millisecond")
+                    jumped = now
                 while shared.requests:
                     request = shared.requests.popleft()
                     if "mode" in request:
@@ -379,9 +398,10 @@ def control(args, parts, name):
                         continue
                     if "wheel" in request:   # try other settings of wheel.py, until this program starts again
                         for key, value in request.pop("wheel").items():
-                            assert key in ("KP", "KI", "KD", "KH", "KF", "LEAD", "CLOSE", "MAX_RATE", "MAX_ACC") and 0 <= value <= 100, (key, value)
+                            assert key in ADJUSTABLE and 0 <= value <= 100, (key, value)
                             setattr(wheel, key, value)
                             say(f"wheel.{key} = {value}")
+                        note_settings()
                     if "offset" in request:
                         shared.offset = min(0.9, max(-0.9, float(request.pop("offset"))))
                     pilot.set(**request)
@@ -425,7 +445,7 @@ def control(args, parts, name):
                     "name": name if args.record else "", "parts": parts, "why": pilot.why, "settings": pilot.settings | {"offset": shared.offset}, "most": round(float(steer.most_angle(shared.speed)), 1),
                     "picture": seen, "rows": ROWS.tolist(), "shift": args.shift, "steering": {"horizon": track.HORIZON, "focal": track.FOCAL, "height": track.HEIGHT, "distance": steer.look_ahead(shared.speed), "degrees_per_curvature": float(steer.wheel_angle(1, shared.speed))},
                     "missing": car.missing(now) if adapter else [], "warning": car.warning if "394" in has else None, "cruise": car.cruise if adapter else None,
-                    "longest": round(longest * 1000), "lost": esp.sent - esp.answered - 1 if esp else None, "garbled": esp.garbled if esp else None, "events": list(events),
+                    "longest": round(longest * 1000), "lost": esp.sent - esp.answered - 1 if esp else None, "garbled": esp.garbled if esp else None, "readings_lost": esp.lost if esp else None, "events": list(events),
                 }
     finally:
         if esp:

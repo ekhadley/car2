@@ -110,8 +110,25 @@ bool parse_command(const char *line, Command *command) {
     return false;
 }
 
+static const char *const modes[] = {"off", "switching", "pass", "fault"};
+
 int format_status(char *text, int size, const Core *core, int slowest, uint32_t uptime_ms, int reset_reason) {
-    static const char *const modes[] = {"off", "switching", "pass", "fault"};
     int n = snprintf(text, size, "%d %d %s %d %d %d %d %d %d %d %u %d", core->number, VERSION, modes[core->mode], (int)lroundf(core->push * 1000), (int)lroundf(core->hands * 1000), core->red, core->green, core->black, core->white, slowest, (unsigned)uptime_ms, reset_reason);
+    return n + snprintf(text + n, size - n, "*%04x\n", checksum(text, n));
+}
+
+bool collect(Readings *readings, const Core *core, uint32_t uptime_ms) {
+    if (readings->count == BLOCK) readings->count = 0;
+    if (readings->count == 0) readings->start_ms = uptime_ms;
+    readings->mode = core->mode;
+    readings->red[readings->count] = core->red;
+    readings->green[readings->count] = core->green;
+    return ++readings->count == BLOCK;
+}
+
+// "r", the time of the first reading, the mode, and three hex digits each for red and green of every reading
+int format_readings(char *text, int size, const Readings *readings) {
+    int n = snprintf(text, size, "r %u %s ", (unsigned)readings->start_ms, modes[readings->mode]);
+    for (int i = 0; i < readings->count; i++) n += snprintf(text + n, size - n, "%03x%03x", readings->red[i] & 0xFFF, readings->green[i] & 0xFFF);
     return n + snprintf(text + n, size - n, "*%04x\n", checksum(text, n));
 }

@@ -6,10 +6,12 @@
 // core.c decides everything. This file only connects it to the hardware:
 // - control() has the second processor for itself. It runs once per millisecond, and it alone touches the pins and the watchdog.
 // - The first processor reads commands from USB and answers each one, so a slow or broken laptop can't hold up the driver's push.
+// - It also sends every sensor reading. control() drops them into a queue and never waits for it, so when they can't be sent they are lost.
 // - The chip's RTC watchdog resets it when control() stops for 10 ms. A reset releases D23, and the relays go back to the sensor.
 // - A program error restarts only the processors, and the pins would keep their state meanwhile. So the first thing that happens then is that D23 is released.
 #include "core.h"
 
+#include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -21,6 +23,7 @@
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
 #include "freertos/task.h"
 #include "hal/wdt_hal.h"
 #include "soc/gpio_reg.h"
@@ -32,6 +35,7 @@
 #define PERIOD 1000             // microseconds
 #define WATCHDOG 10             // milliseconds
 #define SAMPLES 4
+#define BAUD 460800
 
 static adc_oneshot_unit_handle_t adc;
 static adc_cali_handle_t calibration;
@@ -43,6 +47,7 @@ static Command waiting;
 static bool has_waiting;
 static Core shown;
 static int slowest;
+static QueueHandle_t blocks;    // of Readings, from control() to send_readings()
 
 // ESP-IDF calls this function first after any program error, and the linker puts ours in front of it (--wrap in platformio.ini).
 // It releases the pin and doesn't only set it low, because control() may still be running on the other processor and would set it high again.
@@ -75,6 +80,7 @@ static void start_watchdog(void) {
 
 static void control(void *unused) {
     Core core;
+    Readings readings = {0};
     core_start(&core, (uint32_t)esp_timer_get_time());
     start_watchdog();
     int64_t next = esp_timer_get_time(), before = next;
@@ -103,12 +109,21 @@ static void control(void *unused) {
         ESP_ERROR_CHECK(dac_oneshot_output_voltage(black, core.black));
         ESP_ERROR_CHECK(dac_oneshot_output_voltage(white, core.white));
         gpio_set_level(RELAYS, core.relays);
+        if (collect(&readings, &core, (uint32_t)(now / 1000))) xQueueSend(blocks, &readings, 0);
 
         portENTER_CRITICAL(&lock);
         shown = core;
         if (now - before > slowest) slowest = (int)(now - before);
         portEXIT_CRITICAL(&lock);
         before = now;
+    }
+}
+
+static void send_readings(void *unused) {
+    static Readings readings;
+    static char text[192];
+    while (true) {
+        if (xQueueReceive(blocks, &readings, portMAX_DELAY)) uart_write_bytes(UART_NUM_0, text, format_readings(text, sizeof text, &readings));
     }
 }
 
@@ -130,8 +145,8 @@ static void check_outputs(void) {
 void app_main(void) {
     gpio_set_level(RELAYS, 0);
     gpio_set_direction(RELAYS, GPIO_MODE_OUTPUT);
-    ESP_ERROR_CHECK(uart_driver_install(UART_NUM_0, 1024, 1024, 0, NULL, 0));
-    uart_config_t line_settings = {.baud_rate = 115200, .data_bits = UART_DATA_8_BITS, .parity = UART_PARITY_DISABLE, .stop_bits = UART_STOP_BITS_1, .flow_ctrl = UART_HW_FLOWCTRL_DISABLE, .source_clk = UART_SCLK_DEFAULT};
+    ESP_ERROR_CHECK(uart_driver_install(UART_NUM_0, 1024, 4096, 0, NULL, 0));
+    uart_config_t line_settings = {.baud_rate = BAUD, .data_bits = UART_DATA_8_BITS, .parity = UART_PARITY_DISABLE, .stop_bits = UART_STOP_BITS_1, .flow_ctrl = UART_HW_FLOWCTRL_DISABLE, .source_clk = UART_SCLK_DEFAULT};
     ESP_ERROR_CHECK(uart_param_config(UART_NUM_0, &line_settings));
     ESP_ERROR_CHECK(uart_set_pin(UART_NUM_0, GPIO_NUM_1, GPIO_NUM_3, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE));   // without the console, nothing else connects the pins
 
@@ -150,6 +165,9 @@ void app_main(void) {
     gpio_input_enable(GPIO_NUM_26);
     check_outputs();
 
+    blocks = xQueueCreate(8, sizeof(Readings));
+    assert(blocks);
+    xTaskCreatePinnedToCore(send_readings, "readings", 4096, NULL, 1, NULL, 0);
     xTaskCreatePinnedToCore(control, "control", 8192, NULL, configMAX_PRIORITIES - 1, NULL, 1);
 
     char line[64], answer[160];
