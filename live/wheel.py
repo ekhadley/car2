@@ -1,20 +1,35 @@
 """How much to push the steering so that the wheel goes to an angle. Angles are degrees and pushes Nm, both positive to the left.
 
-The numbers come from how Ethan steered in the drive of 2026-12-25 (11 minutes, up to 98 km/h). His torque was explained to about 80% by
-    torque = HOLD * angle + DAMPING * degrees per second + FRICTION in the direction of the movement
-The gains were chosen in a calculation with that model, not on the road.
+A push is only a torque that the car's computer believes in. What turns the wheel is the motor's help, and that grows with the push in a curve (motor_help). So this works out the help that it needs, and then finds the push that gives it.
+The help is in thousands of the units that the car reports (Car.assist / 1000).
+
+    help = KP * error + KD * (how fast the wanted angle moves - how fast the wheel turns) + KH * wanted angle + KF in the direction that the wanted angle moves + a slowly growing part
+
+The error is taken LEAD seconds ahead, because the motor follows late. KH is what it takes to hold the wheel off center, and KF what it takes against friction to get it moving.
+Measured on the parked car on 2026-12-31: the curve (it explains over 99% of the help), the delay, and the gains, by trying them. With the car moving, only the size of the help is measured (drives of 2026-12-30), and the rest is not.
 """
 import numpy as np
 
 SPEEDS = [0, 8.3, 13.9, 19.4, 25]           # m/s
-HOLD = [0.10, 0.06, 0.107, 0.117, 0.267]    # Nm per degree. The first is from the parked tests: 2 Nm turned the wheel 19 degrees
-FRICTION = 0.4      # Nm. The fit says 0.55. Less than that doesn't make the wheel hunt back and forth
-CLOSE = 1.0         # degrees of error at which all of FRICTION is added
-P = 0.25            # Nm per degree
-I = 0.4             # Nm per degree and second
-BRAKE = 0.0         # Nm per degree per second that the wheel turns faster than the wanted angle moves
-MAX_RATE = 20       # degrees per second that the wanted angle may move
-MAX_SUM = 1.0       # Nm that the slowly growing part may reach
+HOLD = [0.10, 0.06, 0.107, 0.117, 0.267]    # Nm per degree that the driver's hands need, fitted to the drive of 2026-12-25. fake_car.py and simulate.py use them
+HELP = [1.0, 0.38, 0.36, 0.34, 0.30]        # the motor's help at that speed, compared with parked
+NOTHING, BEND, SLOPE = 0.32, 0.42, 2.28     # the curve: no help below NOTHING Nm, and SLOPE per Nm once it is about BEND past that
+PUSHES = np.linspace(0, 6, 601)
+
+KP = 0.25           # help per degree
+KD = 0.035          # help per degree per second
+KI = 1.0            # help per degree and second
+KH = 0.10           # help per wanted degree
+KF = 1.2            # help
+LEAD = 0.06         # seconds
+CLOSE = 0.3         # degrees of error at which the slowly growing part stops growing. Friction holds the wheel there, and more would make it creep and jump
+MAX_RATE = 40       # degrees per second that the wanted angle may move
+MAX_SUM = 3.0       # help that the slowly growing part may reach
+
+
+def motor_help(push, speed):
+    past = np.maximum(np.abs(push) - NOTHING, 0)
+    return np.sign(push) * np.interp(speed, SPEEDS, HELP) * SLOPE * (past - BEND * (1 - np.exp(-past / BEND)))
 
 
 class Wheel:
@@ -27,14 +42,16 @@ class Wheel:
         self.target, self.sum = angle, 0.0
 
     def push(self, wanted, angle, turning, speed, dt, share=1.0):
-        """share is 1 when the program steers alone, and goes to 0 as the driver takes over."""
+        """turning is in degrees per second. share is 1 when the program steers alone, and goes to 0 as the driver takes over."""
         if share == 0:
             self.release(angle)
             return 0.0
         step = float(np.clip(wanted - self.target, -MAX_RATE * dt, MAX_RATE * dt))
         self.target += step
         error = self.target - angle
-        push = float(np.interp(speed, SPEEDS, HOLD)) * self.target + FRICTION * float(np.clip(error / CLOSE, -1, 1)) + P * error + self.sum + BRAKE * (step / dt - turning)
-        if share == 1 and (abs(push) < self.max_push or push * error < 0):  # not while it can't push harder, or it would have to unwind later
-            self.sum = float(np.clip(self.sum + I * error * dt, -MAX_SUM, MAX_SUM))
+        coming = error + LEAD * (step / dt - turning)
+        help_ = KP * coming + KD * (step / dt - turning) + KH * self.target + KF * float(np.clip(step / dt / 5, -1, 1)) + self.sum
+        push = float(np.sign(help_) * np.interp(abs(help_), motor_help(PUSHES, speed), PUSHES))
+        if share == 1 and abs(error) > CLOSE and (abs(push) < self.max_push or push * error < 0):  # not while it can't push harder, or it would have to unwind later
+            self.sum = float(np.clip(self.sum + KI * error * dt, -MAX_SUM, MAX_SUM))
         return share * float(np.clip(push, -self.max_push, self.max_push))

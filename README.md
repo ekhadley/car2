@@ -2,10 +2,10 @@
 
 A webcam finds the lane, and the car's own power steering motor turns the wheel by a few degrees to stay in it. The car is a 2015 RAV4 LE (FWD, built in Japan) and the target is mostly straight roads. The goal is hands-off lane keeping: the driver watches the road, keeps their hands off the wheel, and takes over when needed. The older version, for another car, is `ekhadley/car` on GitHub: yellow color threshold plus PID.
 
-Status on 2026-12-31: **everything is connected in one program, `drive.py`, which has only run against a pretend car.**
+Status on 2026-12-31: **everything is connected in one program, `drive.py`. It steers the parked car, and has not steered a moving one.**
 
 - **Seeing the lane** works on recorded video, and live on Gale at about 18 pictures per second.
-- **Steering** worked in the parked car with the earlier programs (`hold.py`, `hold_angle.py` and a MicroPython program on the ESP). `drive.py` and the ESP's new program in C replace them, and have not been in the car yet. See `notes/power_steering_computer.md`. The car was driven in pass-through on 2026-12-31 with the MicroPython program, without a fault. It has never moved with an added push.
+- **Steering** works in the parked car: pushes, holding an angle, and the driver taking over. The car was driven in pass-through on 2026-12-31 without a fault. It has never moved with an added push. See `notes/power_steering_computer.md`.
 
 [`notes/steering_system.html`](notes/steering_system.html) shows how the parts of the planned system fit together, how far each one is, and what is still open. It is a living document: update it once something is solid, not during testing.
 
@@ -23,7 +23,9 @@ On Gale, in `~/wgmn/car`: `.venv/bin/python live/drive.py`, then open http://loc
 - **After the camera was moved:** record a few minutes of straight road, then `python live/calibrate.py data/DRIVE.mkv --start S --end S`. When the camera points far from where it did on the first drive, it needs a rough shift too (`--near`, explained in its docstring). In the drive of 2026-12-25 the camera pointed 14 pixels to the side, and the wanted angle was wrong by 2 to 3 degrees until that was corrected.
 - **Afterwards:** copy `data/drive_DATE.*` to Tav and run `python video/finish.py data/drive_DATE.mkv`. The viewer then shows the drive with the real wheel angle, the pushes and when it was steering.
 
-| File | Job |
+**Folders:** `live/` holds everything that runs in the car, `video/` the tools for recorded drives, `scratch/` tests and one-off scripts, `firmware/esp/` the ESP's program, and `board/` the circuit board. Scripts are started from the project's folder. `video/` and `scratch/` use modules from `live/`, never the other way round.
+
+| In `live/` | Job |
 |---|---|
 | `drive.py`, `dashboard.html` | the program and its page |
 | `comma.py` | openpilot's driving model: looks at the road and says how to steer |
@@ -109,7 +111,7 @@ The two wrong ones, at 4:32 and 17:26, are where the right edge leads away at a 
 
 The steering hardware has its own list, in `notes/power_steering_computer.md`. On the software side:
 
-1. **Try `drive.py` and the ESP's new program in the car.** Parked first, as with the earlier programs. The new program has a crash bug to fix before that, see "The new programs" in the notes.
+1. **Try a push while rolling**, in an empty lot, and set the gains in `live/wheel.py` for a moving car.
 2. **Record a drive with the new camera mount**, in daylight. The camera is calibrated from the night drive of 2026-12-30, and its USB connection kept dropping there.
 3. **Compare the wanted angle with the driver's** on that drive, then tune: look-ahead time, limits, and whether it weaves.
 4. **How handing over and braking should work:** try both choices on the road.

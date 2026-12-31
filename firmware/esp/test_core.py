@@ -62,19 +62,19 @@ def test_push_is_limited_in_size_and_speed():
     esp, t = passing()
     t, seen = run(esp, t, 1500, push=3.0)
     assert abs(seen[-1][1] - 3.0) < 1e-3
-    assert max(b[1] - a[1] for a, b in zip(seen, seen[1:])) < 0.0041
+    assert max(b[1] - a[1] for a, b in zip(seen, seen[1:])) < 0.0151
     t, seen = run(esp, t, 1500, push=50.0)
     assert max(s[1] for s in seen) <= 3.0
     t, seen = run(esp, t, 1500, push=-3.0)
     assert abs(seen[-1][1] + 3.0) < 1e-3
-    assert max(abs(b[1] - a[1]) for a, b in zip(seen, seen[1:])) < 0.0101
+    assert max(abs(b[1] - a[1]) for a, b in zip(seen, seen[1:])) < 0.0151
 
 
 def test_push_fades_when_the_laptop_goes_silent_and_the_driver_keeps_the_assist():
     esp, t = passing(2.0)
     t, seen = run(esp, t, 1000, sensor=(1848, 1666))
     gone = next(i for i, s in enumerate(seen) if s[1] == 0)
-    assert 280 <= gone <= 310, gone   # 100 ms of silence, then 200 ms of fading
+    assert 200 <= gone <= 240, gone   # 100 ms of silence, then about 130 ms of fading
     assert all(s[0] == PASS and s[4] for s in seen)
     assert abs(seen[-1][5] - 1.2) < 0.05
 

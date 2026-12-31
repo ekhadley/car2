@@ -1,8 +1,8 @@
 # Steering with the car's own power steering computer
 
-Status on 2026-12-29. **Software steers the parked car.** The route is option E: an ESP32 sits between the torque sensor and the steering computer. It copies the driver's own push, so the power assist feels normal, and adds a push of up to 2 Nm. The car's own motor then turns the wheel, holds an angle, and gives way when the driver pushes back. No new computer, and nothing on the steering wheel.
+Status on 2026-12-31. **`drive.py` and the ESP's C program steer the parked car**, and hold angles without swinging. The route is option E: an ESP32 sits between the torque sensor and the steering computer. It copies the driver's own push, so the power assist feels normal, and adds a push of up to 3 Nm. The car's own motor then turns the wheel, holds an angle, and gives way when the driver pushes back. No new computer, and nothing on the steering wheel.
 
-The ESP has never been in charge with the car moving. Two relays connect the sensor straight to the computer when the ESP stops, and in the parked car a crash, a freeze and a pulled cable all went without a fault. Percentages are Claude's guesses. For the limits and where they come from, see "Limits in the programs", and for what can go wrong, "Risks".
+The car was driven in pass-through on 2026-12-31. It has never moved with an added push. Two relays connect the sensor straight to the computer when the ESP stops, and in the parked car a crash and a freeze went without a fault, also during a push. Percentages are Claude's guesses. For the limits and where they come from, see "Limits in the programs", and for what can go wrong, "Risks".
 
 ## The idea
 
@@ -457,9 +457,9 @@ The AITRIP relays stay in the car for road use, and their contact resistance is 
 
 Toyota's [light kit instructions](https://www.toyotapartsdeal.com/resources/installation/tpd/18_my17%20rav4-hv%20interior%20light%20kit%20issa.pdf) for the 2017 RAV4 show on pages 2 to 6 and 13 to 14 how to take out the glove box, radio and cluster, and a wire route from the cluster past the radio to the passenger side. A copy is in `figures/toyota_light_kit_wire_route.pdf`.
 
-### The new programs, not yet in the car
+### The new programs
 
-Written on 2026-12-29 after the parked tests, to replace `hold.py`, `passthrough.py`, `push.py`, `hold_angle.py` and `esp_main.py`. **They were tested only on a computer**, with a pretend car (`fake_car.py`) that runs the ESP's real decision code. **It has a crash bug that should be fixed before it goes in the car** (found by an agent in Espressif's source, not tested): after a program error, only the processors restart, so the relays probably stay on (~85%) and the last push goes on until the program runs again. Switching `D23` off first thing in the panic handler should fix it. See `board/README.md`. No real ESP has run the C program yet: its pins, timing and watchdog are untested. The earlier programs are unchanged, and Gale still has them in `~/lanecam`.
+`drive.py` and the ESP's program in C replace `hold.py`, `passthrough.py`, `push.py`, `hold_angle.py` and `esp_main.py`, which are in `scratch/`. The C program is on the car's ESP since 2026-12-31. `fake_car.py` runs its real decision code in the tests at the desk.
 
 - **Install the ESP's program**, relays off: `cd ~/wgmn/car/firmware/esp && uvx --offline --python 3.13 platformio run -t upload`. Gale has everything for this without internet.
 - **Go back to MicroPython:** `uvx --offline --python 3.13 esptool --port /dev/ttyUSB0 erase-flash`, the same with `write-flash 0x1000 ~/lanecam/esp/esp32_micropython_v1.29.0.bin`, then `uvx --offline --python 3.13 mpremote connect /dev/ttyUSB0 cp ~/lanecam/esp/esp_main.py :main.py`.
@@ -471,7 +471,7 @@ What is different on the ESP, and why:
 |---|---|---|
 | Loop | about 2.7 ms | 1 ms, on a processor of its own, so USB can't hold it up |
 | Smallest change of the output | 0.098 Nm | 0.049 Nm, by moving one wire at a time |
-| Speed of the added push | jumps | at most 4 Nm/s growing and 10 Nm/s shrinking |
+| Speed of the added push | jumps | at most 15 Nm/s |
 | Laptop goes silent | push gone after 200 ms at once | starts to fade after 100 ms, gone after 300 ms at the most |
 | Restart after a hang | 50 ms | 10 ms |
 | Sensor signals wrong | relays back after 10 loops, about 27 ms | after 10 ms, and until then the last good signal |
@@ -489,7 +489,7 @@ It is C and not Rust because the voltages in this file were measured with Espres
 | 60 to 80 | 0.12 | 0.56 |
 | 80 to 100 (33 s only) | 0.27 | 0.60 |
 
-Moving it takes another 0.018 Nm per degree per second. So 2 Nm should hold about 13 degrees at 40 to 50 mph. In a calculation with this model, the controller of `hold_angle.py` would weave by about 1 m in the lane, because it takes seconds to overcome the friction. The one in `wheel.py` stays within about 0.2 m. The real car will differ.
+Moving it takes another 0.018 Nm per degree per second. So 2 Nm should hold about 13 degrees at 40 to 50 mph. In a calculation with this model, the controller of `hold_angle.py` would weave by about 1 m in the lane, because it takes seconds to overcome the friction. The real car will differ.
 
 ### Two highway drives, 2026-12-30
 
@@ -527,14 +527,38 @@ None of this has been turned into code changes. Ethan's view is that the end-to-
 - **Ignition off during pass-through, partly covered:** it was turned off in Park at 08:02:12. The sensor still had power 3 seconds later, when the ESP was unplugged in pass-through. No warning light (Ethan). The next start has not been checked for a fault, and neither has staying in pass-through until the sensor loses its power.
 - **Not covered:** the ESP dying while the wheel is being turned, and any added push while moving.
 
+### Parked tests of the new programs, 2026-12-31
+
+Engine on, in Park, hands off unless it says otherwise. Data: `data/*_2026-12-31_09-40-34*`, `10-*`. No steering fault in any of them, and no lost message apart from the failures made on purpose.
+
+| Test | Result |
+|---|---|
+| Start after ignition off in pass-through that morning | no fault. `0x394` showed `4300` for 3 s, as at every start |
+| Driver steering through the C program, 200 degrees each way, up to 4.7 Nm | the car saw the same torque within 0.1 Nm. Felt normal (Ethan) |
+| Push of 1, 2 and 3 Nm for 4 s | 0 to 3, 15 to 19, and 32 to 37 degrees |
+| Driver takes over from a 2.2 Nm push | given way within 0.1 s, and the push was gone 0.25 s later. "Totally smooth" (Ethan). Past 45 degrees it ended the mode and didn't come back |
+| Program error, and hang, without a push and during 2 Nm | no fault. The wheel went back 11 degrees. The car saw a false 7 Nm in single messages |
+
+**Two bugs found on the real chip, both fixed.** After a program error the relays stayed on for about 120 ms, until the program ran again (measured by reading the pin at the next start, 4 of 4). Now the panic handler releases `D23` first (4 of 4, from either processor). And the program heard no commands at all, because nothing connected the USB line's pins without the console.
+
+**The controller.** The first one in `wheel.py` kept swinging by up to 26 degrees, about 1.4 times a second. It corrected too sharply for how late the motor answers, and nothing slowed the wheel down. A faster push alone made it worse. What replaced it is described in `wheel.py`:
+
+- **The motor's help** follows from the torque that the computer sees: nothing below 0.32 Nm, then a bend, then 2.28 thousand units per Nm. With a lag of 50 ms this explains over 99% of it, parked. The controller works in units of help and turns that into a push at the end. For the help at speed it uses the shares measured on 2026-12-30.
+- **The turning speed of the wheel** is in `0x025`: low half of byte 4 and byte 5, signed, degrees per second. It matches the change of the angle (slope 0.99).
+- **Gains by trying them in the car:** with `KP` at 0.6 and more it swings, at 0.4 small corrections are unsteady, at 0.35 and less it is steady. `KP` is 0.25.
+- **With `KP` 0.2 to 0.3:** corrections of 2 degrees ended within 0.4, a wanted angle that moved by 5 degrees either way in 4 s was followed within 0.7 on average, and after a knock of 20 degrees the wheel was back within 1 s. Each was tried once.
+- **Hands off, the sensor reads the wheel's own weight:** about 0.5 Nm for every 1,000 degrees/s², up to 1.7 Nm while it swung. That is enough to make the program think that the driver is pushing.
+- **No model of the parked wheel fit well.** The tires twist, hold and let go. The gains are for the parked car, and how the wheel behaves while rolling is not measured. `scratch/measure_wheel.py` and `scratch/fit_wheel.py` can be adapted for that.
+
+**3 Nm may be too little at speed** (calculated): above 50 mph it gives about as much help as 1.4 Nm does parked.
+
 ### Next steps
 
 In no fixed order. What the road and empty lot tests show will change this list.
 
-- Fix the crash bug in the C program and prove it at the desk.
-- Measure how far the wheel moves for a small, steady push at a steady speed, in an empty lot. `wheel.py` doesn't account for the weaker help while the wheel is turning.
-- Repeat the parked tests with the new programs: pass-through, a push, an angle, taking over, crash, hang, and a pulled cable.
-- See whether answers still go missing on the ESP's USB line. The dashboard counts them.
+- Pull the ESP's USB cable during a push, with the new programs.
+- Measure how the wheel answers to pushes while rolling, and set the gains in `wheel.py` for it.
+- Decide how much more than 3 Nm to allow. The outputs reach about 5, shared with the driver's torque.
 - Turn the ignition off during pass-through, leave the ESP plugged in for a minute, and look for a fault at the next start.
 - Failures not tried yet: a sensor wire opens, and the ESP dies while the driver is turning the wheel.
 - Try ways of handing over between the driver and the program (see "Open design questions").
@@ -565,7 +589,7 @@ The first table is for the earlier programs, and the second for `drive.py`. All 
 | Value, new programs | Where | Source | What it costs |
 |---|---|---|---|
 | At most 3 Nm of added push | `core.c`, `pilot.py` | Ethan's choice, so that it can hold 1.5 m/s² of sideways acceleration at 55 mph. By the fit in `wheel.py` that takes about 2.8 Nm. Only up to 2 Nm was tried in the car | A wrong push is up to 50% stronger than in the parked tests |
-| Push grows by at most 4 Nm/s and shrinks by 10 | `core.c` | Claude's guess. It softens jumps, also from a wrong program | Reaching 3 Nm takes 0.75 s, and a wrong push takes up to 0.3 s to go away |
+| Push changes by at most 15 Nm/s | `core.c` | Claude's choice, after Ethan asked for a response that isn't too weak or slow. The parked gains were found with it | It softens jumps less: a wrong push reaches 3 Nm in 0.2 s |
 | Push fades after 100 ms without a command | `core.c` | Claude's choice. Commands come every 20 ms | A laptop hiccup that is longer than that is felt as a short dip |
 | Gives way to the driver between 1.0 and 2.5 Nm, and comes back within 1 s | `GIVE_WAY`, `RETURN` in `pilot.py` | Claude's guess. Ethan's usual torque while driving is 0.7 Nm, and over 1.2 to 1.4 in a tenth of the time (measured) | A driver who holds the wheel firmly weakens the steering |
 | Follows the lane from 29 to 112 km/h | `LANE_SPEEDS` in `pilot.py` | Claude's guess | Nothing below that |

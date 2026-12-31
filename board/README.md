@@ -31,7 +31,7 @@ ESP32 pins: `IO4` red, `IO5` green, `IO6` black, `IO7` white, `IO10` CS, `IO11` 
 
 ## What the new firmware has to take care of
 
-- **A program error must switch the relay off.** ESP-IDF 6.1.1 answers one by restarting only the processors (`panic_restart` in `panic_handler.c`), and it swaps our 10 ms watchdog for one of 1 s. The pins probably keep their state meanwhile (~85 %), and the DAC keeps its voltage, so the last push would go on until the program starts again. The first thing in the panic handler should be to set `IO14` low. The same applies to `../firmware/esp` on the older ESP32, where the pin is `D23`.
+- **A program error must switch the relay off.** ESP-IDF 6.1.1 answers one by restarting only the processors (`panic_restart` in `panic_handler.c`), and it swaps our 10 ms watchdog for one of 1 s. The pins probably keep their state meanwhile (~85 %), and the DAC keeps its voltage, so the last push would go on until the program starts again. The first thing in the panic handler should be to release `IO14`, as `../firmware/esp/src/main.c` does for `D23` on the older ESP32.
 - **Match the outputs to the sensor.** R4 and R5 take about 2 %, and the DAC is off by up to 2 %. Uncorrected, the sum of the wires could fall to 4.82 V, and the computer's lowest is 4.85 V (calculated). With the relay at rest, black and red are the same wire, and white and green too, which shows how the four inputs differ. With the relay on, black can then be adjusted to read as red does.
 - **Limit both wires together** at the end of the range, or their sum becomes wrong.
 - **Check black and white after switching.** If they don't follow the DAC, the relay didn't switch.

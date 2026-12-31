@@ -13,8 +13,8 @@
 #define NM_PER_STEP 0.098f       // one level up on black and one down on white
 // Limits. Claude's choices, see "Limits in the programs" in notes/power_steering_computer.md
 #define MAX_PUSH 3.0f            // Nm
-#define GROW 4.0f                // Nm per second, away from zero
-#define SHRINK 10.0f             // Nm per second, toward zero
+#define GROW 15.0f               // Nm per second, away from zero
+#define SHRINK 15.0f             // Nm per second, toward zero
 #define PUSH_TIMEOUT 100000   // microseconds without an "on" until the push goes away
 #define MAX_SHIFT 49             // steps, the top of the output range
 #define SUM_LOW 3097             // mV, red plus green at the pins: 4.6 V and 5.6 V at the sensor. The car's computer allows 4.85 to 5.35 V

@@ -32,7 +32,7 @@ from wheel import HOLD, SPEEDS, Wheel
 
 SPEED_SEEN, TURN_SEEN = 0.932, 1.035   # what openpilot's model says, divided by the truth
 LATE = 0.1          # seconds from a picture to the moment that the push for it begins: 0.05 measured, and as much again for the car's motor, a guess
-GROW, SHRINK = 4.0, 10.0   # Nm per second, as in core.c
+GROW, SHRINK = 15.0, 15.0   # Nm per second, as in core.c
 STEP = 0.01         # seconds between two calculations of the wheel
 TOO_FAR = 2.0       # meters
 SIZE = (960, 660)
