@@ -585,6 +585,35 @@ From the tests above, with the model in `tools/bench.py`. An agent's analysis, n
 
 **Gale slept during the restart at 10:46.** Only `drive.py` kept it awake with the lid closed, so ending it to restart it suspended Gale in the same second, until the lid was opened 90 s later. `start.py` now holds Gale awake with a unit of its own, `car-awake`.
 
+### How openpilot steers and calibrates itself
+
+Read in its source code on 2026-12-31. The links go to the versions that were read. This is about cars that take a torque request, such as the 2016-18 RAV4. Nothing of it is built here.
+
+**It has no model of the steering wheel, and it makes no test movements.** It works in sideways acceleration ([`latcontrol_torque.py`](https://github.com/commaai/openpilot/blob/df68acc52d5acbe3cebcd71ff9e20e4064ca56b8/openpilot/selfdrive/controls/lib/latcontrol_torque.py)):
+
+    torque = (wanted sideways acceleration - road slope - offset + friction boost + feedback) / motor strength
+
+- **The feedback is P and I only,** with the same gains for every car that is steered this way. P is much higher at low speed. The code says that the simple relation holds above about 25 mph.
+- **It allows for the delay:** the error is what the car does now against what was asked for one delay ago.
+
+What it learns while driving:
+
+| Value | When it learns | Limits |
+|---|---|---|
+| Motor strength, friction, offset ([`torqued.py`](https://github.com/commaai/openpilot/blob/df68acc52d5acbe3cebcd71ff9e20e4064ca56b8/openpilot/selfdrive/locationd/torqued.py)) | It steers itself, above 34 mph, no hands. At least 4,000 points at 20 a second (200 s), with pushes of different sizes both ways | Strength within 30% and friction within 50% of a [preset for the car model](https://github.com/commaai/opendbc/blob/992f4c6c641f5d0ccb9e2de442d2e2436fbd59ac/opendbc/car/torque_data/params.toml) |
+| Straight ahead, steering ratio, tire stiffness, road slope ([`paramsd.py`](https://github.com/commaai/openpilot/blob/df68acc52d5acbe3cebcd71ff9e20e4064ca56b8/openpilot/selfdrive/locationd/paramsd.py)) | Above 2 mph, with the wheel within 45 degrees, also when the driver steers | Ratio from 0.5 to 2 times the preset |
+| Delay from request to turning ([`lagd.py`](https://github.com/commaai/openpilot/blob/df68acc52d5acbe3cebcd71ff9e20e4064ca56b8/openpilot/selfdrive/locationd/lagd.py)) | It steers itself, above 50 mph, for at least about 2 minutes | 0.15 to 0.65 s |
+| Where the camera points ([`calibrationd.py`](https://github.com/commaai/openpilot/blob/df68acc52d5acbe3cebcd71ff9e20e4064ca56b8/openpilot/selfdrive/locationd/calibrationd.py)) | Above 15 mph on fairly straight road, at least 25 s | |
+
+It keeps most of these between drives and changes them slowly, so it relies on good starting values and not on a new calibration at each start.
+
+**What this could mean here** (an agent's reading, not tested):
+
+- Above about 30 mph, the same formula may do without a good model of how the wheel sticks and jumps (~70%). It treats friction as one number, while the tests here suggest that friction grows with the motor's force (see above). At 10 to 17 mph, where the tests so far were, it learns nothing and relies on a high P.
+- Straight ahead is probably the first value to learn live, then motor strength and friction as slow corrections.
+- Its numbers for the RAV4 don't carry over. Those cars take a torque request directly, and here the push goes through the curve of the motor's help, which also fades with speed. That curve is measured (`wheel.py`) and could go in front of the formula.
+- The recorded drives can give rough starting values. They are rough because the driver's hands turned the wheel too.
+
 ### Next steps
 
 In no fixed order. What the road and empty lot tests show will change this list.
@@ -712,7 +741,7 @@ What can go wrong, how sure we are, and what avoiding it would cost.
 
 These need road tests, and the answers will change with what we learn.
 
-- **Calibrating itself** (Ethan's idea, 2026-12-31). About 30 seconds of driving would measure torque and how the wheel responds, that would be used for the drive, and it would be updated live when it turns out to be off. The road, the camera's position and the torque sensor can all shift between drives, and the gains found at 12 mph don't have to hold at other speeds. The model in `tools/bench.py` has seven numbers, and these could be what it learns.
+- **Calibrating itself** (Ethan's idea, 2026-12-31). About 30 seconds of driving would measure torque and how the wheel responds, that would be used for the drive, and it would be updated live when it turns out to be off. The road, the camera's position and the torque sensor can all shift between drives, and the gains found at 12 mph don't have to hold at other speeds. The model in `tools/bench.py` has seven numbers, and these could be what it learns. openpilot learns fewer values, more slowly, and without test movements: see "How openpilot steers and calibrates itself".
 - **Handing over between the driver and the program.** `hold_angle.py` drops its push all at once at 2.5 Nm. That is simple and clear, but gives a small jerk and has to be switched on again. The push could instead fade as the driver pushes and come back afterwards. Then small corrections don't end it, but it is less clear who is steering. Ethan doesn't want every touch of the wheel to switch it off.
 - **The brake.** Switching off at the brake is familiar and always within reach, but it ends lane keeping every time the car slows down. Staying on needs another quick way to switch off. The cruise control main switch, the blinkers and the pedals can all be read from the bus.
 - **How much force and angle to allow** on the road.
