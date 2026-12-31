@@ -17,7 +17,7 @@ main { height: 100%; padding: 10px; display: grid; gap: 10px; grid-template: aut
 .big b { display: block; font-size: 30px; line-height: 1.1; }
 .big span, h2, .key { color: var(--dim); font-size: 13px; }
 #view { grid-area: 2 / 2; display: grid; gap: 10px; grid-template-rows: minmax(0, 1fr) auto auto; min-height: 0; }
-#recorded { position: absolute; bottom: 12px; left: 12px; background: var(--wait); color: #0d0f13; font-weight: 700; border-radius: 8px; padding: 4px 12px; }
+#recorded { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); background: var(--wait); color: #0d0f13; font-weight: 700; border-radius: 8px; padding: 4px 12px; }
 #player { display: flex; align-items: center; gap: 10px; padding: 8px 14px; }
 #place { flex: 1; min-width: 0; }
 #player input { display: block; width: 100%; margin: 0; accent-color: var(--wait); }
@@ -237,8 +237,6 @@ function drawLane() {
         left.concat(right.toReversed()).forEach(p => g.lineTo(...p))
         g.fill()
     }
-    g.font = "600 24px system-ui"
-    g.textBaseline = "middle"
     for (const [side, line] of [["left", left], ["right", right]]) {
         const problem = seen.problems[side]
         g.strokeStyle = problem ? COLOR.wait : now.state === "steering" ? COLOR.good : COLOR.driver
@@ -251,17 +249,7 @@ function drawLane() {
         if (!problem && seen.steer !== null) continue
         g.fillStyle = problem ? COLOR.bad : COLOR.driver   // what the network itself said
         seen.raw[side].forEach((x, i) => { if (x >= 0) { g.beginPath(); g.arc(x, now.rows[i], 6, 0, 7); g.fill() } })
-        if (!problem) continue
-        const text = `${side} ${problem}`, width = g.measureText(text).width + 24, x = side === "left" ? 30 : 1250 - width
-        g.globalAlpha = 1
-        g.fillStyle = "rgba(10,12,16,.8)"
-        g.beginPath(); g.roundRect(x, 340, width, 40, 8); g.fill()
-        g.fillStyle = COLOR.wait
-        g.textAlign = "left"
-        g.fillText(text, x + 12, 361)
-        g.globalAlpha = OVERLAY
     }
-    g.textBaseline = "alphabetic"
     if (seen.aim) {   // the path that the wanted angle would take
         const { horizon, focal, height, distance, degrees_per_curvature } = now.steering
         g.strokeStyle = COLOR.wanted
@@ -273,6 +261,20 @@ function drawLane() {
     }
     g.restore()
     gauge(g)
+    lineWarnings(g, seen.problems)
+}
+
+// What is wrong with each line, in the bottom corners of the picture. They don't move with the camera's shift, so they stay inside it
+function lineWarnings(g, problems) {
+    g.font = "600 24px system-ui"
+    g.textAlign = "left"
+    for (const side of ["left", "right"].filter(side => problems[side])) {
+        const text = `${side} ${problems[side]}`, width = g.measureText(text).width + 24, x = side === "left" ? 16 : 1264 - width
+        g.fillStyle = "rgba(10,12,16,.8)"
+        g.beginPath(); g.roundRect(x, 664, width, 40, 8); g.fill()
+        g.fillStyle = COLOR.wait
+        g.fillText(text, x + 12, 692)
+    }
 }
 
 // The wheel angle over the picture: a scale with the wanted and the real angle. Left is left here
