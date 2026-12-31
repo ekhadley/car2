@@ -251,6 +251,19 @@ def driving_pauses(run):
         run.until(lambda s: s["state"] == "steering", 10)
 
 
+def driving_cruise_starts_and_ends_it(run):
+    main_only, holding = bytes.fromhex("00100000000000"), bytes.fromhex("00120000000000")
+    run.on("pass")
+    run.car.say("399", main_only)
+    time.sleep(1)
+    assert run.state()["mode"] == "pass", "the main switch alone must not start it"
+    for ending in (main_only, bytes(7)):   # CANCEL or the brake, and the main switch
+        run.car.say("399", holding)
+        run.until(lambda s: s["mode"] == "lane" and s["state"] == "steering", 10)
+        run.car.say("399", ending)
+        run.until(lambda s: s["mode"] == "pass" and s["push"] == 0, 1)
+
+
 def driving_camera_dies(run):
     run.on("lane", hands="fade", brake="keep")
     run.until(lambda s: s["state"] == "steering", 10)

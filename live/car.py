@@ -70,5 +70,5 @@ class Car:
 
     @property
     def cruise(self):
-        """The cruise control main switch."""
-        return bool(self.data["399"][1] & 0x10) if "399" in self.data else False
+        """Whether cruise control holds a speed now. Its main switch is another bit, 0x10."""
+        return bool(self.data["399"][1] & 0x02) if "399" in self.data else False

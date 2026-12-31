@@ -155,6 +155,7 @@ From parked logs on 2026-12-24, engine off and on: 99 message IDs, about 1,000 m
 | Gear | `0x3BC` | byte 1: `20` P, `10` R, `08` N, `00` D | Yes |
 | Blinkers | `0x614` | byte 3: `10` left, `20` right, `30` off | Yes |
 | Cruise control main switch | `0x399` | byte 1, `0x10` | One press on and off |
+| Cruise control holds a speed | `0x399` | byte 1, `0x02` | 22 times in the drives of 2026-12-30 and 31, at 39 to 62 mph. The brake ended 5 of them, and the bit went off within 0.03 s |
 
 `0x2E4`, the lane keeping message of later RAV4s, was never on the bus. But this car does send `0x262`, 25 per second. In opendbc's 2010 Prius file, `0x262` is the power steering computer's status, with fields for its state and its lane keeping state. Here it is always `00 00 00 00 69`, a valid message with both fields at 0, engine on or off. A lane keeping computer rests at state 3 when nothing sends `0x2E4`, and moves to 1 or 5 when something does. This one stays at 0 in both cases, so it very likely has no lane keeping function (~85%).
 
@@ -760,7 +761,7 @@ These need road tests, and the answers will change with what we learn.
 
 - **Calibrating itself** (Ethan's idea, 2026-12-31). About 30 seconds of driving would measure torque and how the wheel responds, that would be used for the drive, and it would be updated live when it turns out to be off. The road, the camera's position and the torque sensor can all shift between drives, and the gains found at 12 mph don't have to hold at other speeds. The model in `tools/bench.py` has seven numbers, and these could be what it learns. openpilot learns fewer values, more slowly, and without test movements: see "How openpilot steers and calibrates itself".
 - **Handing over between the driver and the program.** `hold_angle.py` drops its push all at once at 2.5 Nm. That is simple and clear, but gives a small jerk and has to be switched on again. The push could instead fade as the driver pushes and come back afterwards. Then small corrections don't end it, but it is less clear who is steering. Ethan doesn't want every touch of the wheel to switch it off.
-- **The brake.** Switching off at the brake is familiar and always within reach, but it ends lane keeping every time the car slows down. Staying on needs another quick way to switch off. The cruise control main switch, the blinkers and the pedals can all be read from the bus.
+- **The brake.** Switching off at the brake is familiar and always within reach, but it ends lane keeping every time the car slows down. Staying on needs another quick way to switch off. For the first road tests, lane keeping is on while cruise control holds a speed (Ethan's choice), so the brake ends it. When it was switched on at the dashboard, the brake doesn't.
 - **How much force and angle to allow** on the road.
 - **How the driver knows that it is on or off:** sound, light, or just the feel of the wheel.
 

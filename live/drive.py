@@ -1,6 +1,6 @@
 """Lane keeping, live: camera, openpilot's driving model, wheel angle, push, and the dashboard. Run on Gale: python live/drive.py, then open http://localhost:7441
 
-THIS CAN MOVE THE STEERING WHEEL, but only after it was switched on: on the dashboard, or with the cruise control main switch. Switching cruise on starts lane keeping, switching it off ends it.
+THIS CAN MOVE THE STEERING WHEEL, but only after it was switched on: on the dashboard, or by setting a cruise control speed. Lane keeping starts when cruise control starts to hold a speed (SET or RESUME), and ends when that ends (CANCEL, the brake or the main switch).
 It only listens on the car's bus.
 
     python live/drive.py                  everything
@@ -419,7 +419,7 @@ def control(args, parts, name):
                         shared.offset = min(0.9, max(-0.9, float(request.pop("offset"))))
                     pilot.set(**request)
                 if cruise is not None and "399" in car.data and car.cruise != cruise:
-                    say(f"cruise switch {'on' if car.cruise else 'off'}")
+                    say(f"cruise control {'holds a speed' if car.cruise else 'ended'}")
                     if car.cruise:
                         pilot.request("lane", now)
                     elif pilot.mode == "lane":

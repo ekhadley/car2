@@ -15,7 +15,7 @@ From Tav: `python tools/gale.py start` brings the committed code to Gale, starts
 
 `start` also keeps Gale awake with the lid closed. `recorder.py` runs next to `drive.py` and records lost USB connections, the network, sleep and the battery. When a device drops out it plays two low tones, and if the car stands still it also sends a message to the phone. **Run `tools/gale.py stop` after a drive, or Gale stays awake and empties its battery.**
 
-- **Modes:** Off (relays off), Pass through, and Follow lane. The cruise control main switch also starts and ends lane following. Two test modes hold an angle or push with a fixed torque, also while parked.
+- **Modes:** Off (relays off), Pass through, and Follow lane. Lane following also starts when cruise control starts to hold a speed (SET or RESUME), and ends when that ends (CANCEL, the brake or the main switch). Cruise control only sets above about 25 mph (general knowledge, not tested), so below that it takes the dashboard. Two test modes hold an angle or push with a fixed torque, also while parked.
 - **What it does when you steer or brake** can be switched on the page, because it isn't decided yet: give way and come back, or stop; go on, or wait.
 - **What looks at the road** can be chosen on the page: openpilot's driving model (`comma.py`, the default) or our lane network. The model says how hard the car should be turning, and `steer.py` makes a wheel angle of it. It decides itself where in the lane it drives.
 - **When openpilot's model is unsure of both lines**, it keeps steering, beeps after 1 second, and gives up after 4.
