@@ -2,11 +2,11 @@
 
     python tools/gale.py start [OPTIONS OF drive.py]     copy the committed code, check it, start drive.py again, and say whether it is healthy
     python tools/gale.py bring                           only copy the committed code. For when the car isn't connected
-    python tools/gale.py install                         copy the code, and set Gale up to start by itself when the car's cable is plugged in
+    python tools/gale.py install                         copy the code, and set Gale up to show the dashboard all the time and to start by itself when the car's cable is plugged in
     python tools/gale.py status                          what runs there now, and what the recorder saw in the last 10 minutes
     python tools/gale.py flash                           install the ESP's program too, then start. Only with the car standing still. It leaves the steering stock meanwhile
     python tools/gale.py fetch [DATE]                    copy the recordings of that day (today) to data/
-    python tools/gale.py stop                            end everything. With its lid closed, Gale then goes to sleep
+    python tools/gale.py stop                            end everything but the dashboard. With its lid closed, Gale then goes to sleep
 
 What changes something runs on Gale as a systemd unit, so a lost connection doesn't interrupt it. This asks again until Gale answers, for up to 2 minutes.
 """
@@ -70,6 +70,11 @@ def bring_code():
     print(f"Gale has the code of {git('log', '-1', '--format=%h, %s')}")
 
 
+def refresh():
+    """Let the dashboard run the new code, unless drive.py runs."""
+    print(gale("if [ $(systemctl --user is-active car-drive) = active ]; then echo 'drive.py runs, so the new code comes with the next start'; else systemctl --user restart car-plug; fi")[1])
+
+
 def run_unit(name, command):
     """Run this on Gale as a unit of its own, wait until it ends and print what it said. Returns its exit code."""
     stamp = f"{name}-{int(time.time())}"
@@ -94,11 +99,13 @@ if __name__ == "__main__":
         sys.exit(start(options))
     elif what == "bring":
         bring_code()
+        refresh()
     elif what == "install":
         bring_code()
-        code, text = gale("systemctl --user link $PWD/live/car-plug.service && systemctl --user daemon-reload && systemctl --user cat car-plug")
+        code, text = gale("systemctl --user enable $PWD/live/car-plug.service && systemctl --user daemon-reload && systemctl --user is-enabled car-plug")
         assert code == 0, text
-        print("car-plug is installed. The rest needs the password. Run this on Tav:\n")
+        refresh()
+        print("car-plug is installed. Waking up with the lid closed needs the password. Run this on Tav:\n")
         print(f'/usr/bin/ssh -t gale "sudo sh -c \'cp /home/ek/{FOLDER}/live/90-car.rules /etc/udev/rules.d/ && udevadm control --reload && udevadm trigger --action=add --subsystem-match=usb\'"')
     elif what == "flash":
         bring_code()

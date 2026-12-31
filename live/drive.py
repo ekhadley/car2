@@ -36,7 +36,6 @@ import threading
 import time
 import traceback
 import wave
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import cv2
@@ -47,6 +46,7 @@ import lanes
 import recordings
 import steer
 import track
+import web
 import wheel
 from can_adapter import Adapter
 from car import Car
@@ -287,19 +287,7 @@ def look_at_road(shift, log):
 
 # ---- dashboard
 
-class Dashboard(BaseHTTPRequestHandler):
-    protocol_version = "HTTP/1.1"
-
-    def log_message(self, *args):
-        pass
-
-    def reply(self, body, kind, code=200, **headers):
-        self.send_response(code)
-        for key, value in {"Content-Type": kind, "Cache-Control": "no-store", "Content-Length": str(len(body)), **headers}.items():
-            self.send_header(key.replace("_", "-"), value)
-        self.end_headers()
-        self.wfile.write(body)
-
+class Dashboard(web.Handler):
     def do_GET(self):
         path, _, query = self.path.partition("?")
         try:
@@ -344,14 +332,6 @@ class Dashboard(BaseHTTPRequestHandler):
         else:
             shared.requests.append(body)
         self.reply(b"{}", "application/json")
-
-
-def serve(port):
-    addresses = ["127.0.0.1", subprocess.run(["tailscale", "ip", "-4"], capture_output=True, text=True, check=True).stdout.strip()]   # not on the local network
-    ThreadingHTTPServer.allow_reuse_address = True
-    for address in addresses:
-        threading.Thread(target=ThreadingHTTPServer((address, port), Dashboard).serve_forever, daemon=True).start()
-    print(f"dashboard on http://localhost:{port} and http://{addresses[1]}:{port}", flush=True)
 
 
 # ---- sounds
@@ -591,7 +571,7 @@ if __name__ == "__main__":
     args.shift, shared.offset = aim["shift"], aim["offset"]
     name = time.strftime("%Y-%m-%d_%H-%M-%S")
     make_sounds()
-    serve(args.port)
+    web.serve(Dashboard, args.port)
     try:
         if "camera" in parts:
             command = None if args.video else camera_command(args, name)

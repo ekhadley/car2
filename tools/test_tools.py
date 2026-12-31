@@ -11,6 +11,7 @@ import logs
 import plug
 import start
 import steer
+import web
 import wheel
 from recorder import Events
 from start import busy, problems
@@ -99,13 +100,13 @@ def plugged(*steps):
 
 def test_plugging_in_starts_it_and_waits_for_the_engine():
     off = RUNS | {"missing": ["025"], "speed": None, "hands": None}
-    assert plugged((0, {"camera"}, None), (1, ALL, None), (1, ALL, None), (2, ALL, off), (600, ALL, off), (1, ALL, RUNS), (0.3, ALL, RUNS), (1, ALL, PASSES)) == \
-        [(None, "ESP"), ("start", None), (None, None), (None, "engine"), (None, "engine"), ("pass", None), (None, None), (None, "ready")]
+    assert plugged((0, set(), None), (9999, set(), None), (0, {"camera"}, None), (1, ALL, None), (1, ALL, None), (2, ALL, off), (600, ALL, off), (1, ALL, RUNS), (0.3, ALL, RUNS), (1, ALL, PASSES)) == \
+        [(None, "idle"), (None, "idle"), (None, "ESP"), ("start", "starting"), (None, "starting"), (None, "engine"), (None, "engine"), ("pass", "switching"), (None, "switching"), (None, "ready")]
 
 
 def test_it_switches_on_only_with_a_calm_wheel_and_first_at_a_standstill():
     assert plugged((0, ALL, RUNS | {"speed": 5.0})) == [(None, "standstill")]
-    assert plugged((0, ALL, RUNS | {"hands": 1.5})) == [(None, None)]
+    assert plugged((0, ALL, RUNS | {"hands": 1.5})) == [(None, "hands")]
     assert plugged((0, ALL, RUNS | {"warning": True})) == [(None, "fault")]
 
 
@@ -113,33 +114,44 @@ def test_a_dropout_while_driving_brings_everything_back_while_moving():
     moving, failed = PASSES | {"speed": 25.0}, PASSES | {"speed": 25.0, "error": "the camera stopped"}
     again = RUNS | {"speed": 25.0}
     assert plugged((0, ALL, moving), (1, set(), failed), (60, set(), failed), (1, ALL, failed), (2, ALL, None), (1, ALL, again | {"hands": 1.5}), (1, ALL, again), (1, ALL, moving)) == \
-        [(None, "ready"), (None, "unplugged"), (None, "unplugged"), ("start", None), (None, None), (None, None), ("pass", None), (None, "ready")]
+        [(None, "ready"), (None, "unplugged"), (None, "unplugged"), ("start", "starting"), (None, "starting"), (None, "hands"), ("pass", "switching"), (None, "ready")]
 
 
 def test_unplugging_the_parked_car_ends_it():
     failed = PASSES | {"error": "write failed"}
-    assert plugged((0, ALL, PASSES), (1, set(), failed), (plug.GONE_PARKED - 1, set(), failed), (2, set(), failed)) == [(None, "ready"), (None, None), (None, None), ("end", None)]
-    assert plugged((0, ALL, PASSES), (1, set(), failed), (2, ALL, failed))[-1] == ("start", None)   # plugged in again at once
-    assert plugged((0, ALL, PASSES | {"speed": 20.0}), (1, set(), None), (plug.GONE_MOVING + 1, set(), None))[-1] == ("end", None)
+    assert plugged((0, ALL, PASSES), (1, set(), failed), (plug.GONE_PARKED - 1, set(), failed), (2, set(), failed)) == [(None, "ready"), (None, "gone"), (None, "gone"), ("end", "idle")]
+    assert plugged((0, ALL, PASSES), (1, set(), failed), (2, ALL, failed))[-1] == ("start", "starting")   # plugged in again at once
+    assert plugged((0, ALL, PASSES | {"speed": 20.0}), (1, set(), None), (plug.GONE_MOVING + 1, set(), None))[-1] == ("end", "idle")
 
 
 def test_switched_off_by_hand_or_by_a_fault_stays_off_until_the_car_was_off():
     for why, how in (("", "switched off"), ("the car reports a steering fault: 0x394 is 00", "fault")):
         off = RUNS | {"why": why}
         assert plugged((0, ALL, PASSES), (1, ALL, off), (60, ALL, off), (1, ALL, None), (1, ALL, off | {"why": ""}), (60, ALL, off | {"missing": ["025"]}), (60, ALL, off)) == \
-            [(None, "ready"), (None, how), (None, how), (None, None), (None, "switched off"), (None, "engine off"), ("pass", None)]
-    assert plugged((0, ALL, PASSES), (1, ALL, RUNS | {"why": "the ESP restarted by itself"}))[-1] == ("pass", None)
+            [(None, "ready"), (None, how), (None, how), (None, "starting"), (None, "switched off"), (None, "engine off"), ("pass", "switching")]
+    assert plugged((0, ALL, PASSES), (1, ALL, RUNS | {"why": "the ESP restarted by itself"}))[-1] == ("pass", "switching")
 
 
 def test_it_says_when_it_keeps_failing_and_leaves_a_recorded_drive_alone():
     failed = RUNS | {"error": "the ESP does not answer"}
     found = plugged(*[(plug.RETRY + 1, ALL, failed)] * 6, (1, ALL, failed))
-    assert found[:6] == [("start", None)] * 6 and found[6] == (None, "failing")
-    assert plugged((0, ALL, failed | {"source": {"test": "drive_x"}})) == [(None, None)]
+    assert found[:6] == [("start", "starting")] * 6 and found[6] == (None, "failing")
+    assert plugged((0, ALL, failed | {"source": {"test": "drive_x"}})) == [(None, "recorded")]
+
+
+def test_held_it_starts_nothing_until_the_cable_was_out():
+    p = plug.Plug()
+    p.held = True
+    assert [p.step(now, here, False, None) for now, here in ((0, ALL), (99, ALL), (100, set()), (106, set()))] == [(None, "held"), (None, "held"), (None, "gone"), ("end", "idle")]
 
 
 def test_every_sentence_has_its_sound():
-    assert {path.stem for path in plug.VOICE.glob("*.wav")} == {name.replace(" ", "_") for name in plug.PHRASES}
+    assert {path.stem for path in plug.VOICE.glob("*.wav")} == {name.replace(" ", "_") for name in plug.PHRASES} | {"chime"}
+
+
+def test_the_dashboard_answers_only_this_computer_and_the_tailnet():
+    assert web.allowed("127.0.0.1") and web.allowed("100.92.194.7")
+    assert not any(map(web.allowed, ("192.168.1.5", "10.0.0.2", "8.8.8.8")))
 
 
 def test_the_wheel_learns_what_a_heavier_wheel_needs():

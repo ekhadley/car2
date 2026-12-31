@@ -2,7 +2,7 @@
 
 ## Project structure
 
-`live/` holds what runs in the car, `tools/` what is used on Tav around a drive, `video/` the tools for recorded drives, and `scratch/` tests and one-off scripts. New experiments go in `scratch/`, and nothing in `live/` may depend on it. `lanes.py` detects lane boundaries, `track.py` filters unreliable detections, and `steer.py` computes wheel angles. `viewer.py` serves `viewer.html` and `label.html`. `drive.py` runs the same steps live on Gale and steers. The README lists the files that belong to it. `firmware/esp/` holds the ESP32's program: `core.c` decides, and `main.c` connects it to the hardware.
+`live/` holds what runs in the car, `tools/` what is used on Tav around a drive, `video/` the tools for recorded drives, and `scratch/` tests and one-off scripts. New experiments go in `scratch/`, and nothing in `live/` may depend on it. `lanes.py` detects lane boundaries, `track.py` filters unreliable detections, and `steer.py` computes wheel angles. `viewer.py` serves `viewer.html` and `label.html`. `drive.py` runs the same steps live on Gale and steers. `plug.py` always runs there: it serves the dashboard and starts `drive.py` when the car's cable is plugged in. The README lists the files that belong to it. `firmware/esp/` holds the ESP32's program: `core.c` decides, and `main.c` connects it to the hardware.
 
 Git tracks the labeled frames in `data/labels/` and viewer marks in `data/*.marks.json`. Keep drive videos and generated runs in `data/`, ONNX weights in `models/`, and plots in `figures/`. These local assets are ignored.
 
@@ -34,7 +34,7 @@ Use four spaces, `snake_case` for modules and functions, and uppercase constants
 
 Use the offline scripts for validation. Nothing real is connected or moved by these:
 
-- After changes to the live program, run `python live/test_drive.py`, after changes to `core.c`, `python firmware/esp/test_core.py`, and after changes to `tools/`, `start.py` or `recorder.py`, `python tools/test_tools.py`.
+- After changes to the live program, run `python live/test_drive.py`, after changes to `core.c`, `python firmware/esp/test_core.py`, and after changes to `tools/`, `start.py` or `recorder.py`, `python tools/test_tools.py`, and after changes to `plug.py`, that and `python scratch/test_plug.py`.
 
 - To look into a drive, start with `python tools/report.py DRIVE`. For anything else, `tools/logs.py` reads the recordings and decodes the car's messages, so new scripts don't have to.
 - Try changes of `wheel.py` with `python tools/bench.py score` first. It ranks settings, but overshoot in the car is larger than it says.

@@ -2,12 +2,12 @@
 
     python live/start.py [OPTIONS OF drive.py]
     python live/start.py --status       only say how it is
-    python live/start.py --stop         end everything
+    python live/start.py --stop         end everything but the dashboard, until the cable is plugged in again or this is run without options
     python live/start.py --flash        end drive.py and install the ESP's program
 
 It refuses while the car moves or the program steers, because a restart switches the relays off for a few seconds.
 Everything runs as systemd units, so it outlives the connection and the terminal: car-drive, car-recorder, and car-awake, which keeps Gale awake with its lid closed. After --stop, Gale sleeps when its lid is closed.
-Without options, and with a device of the car plugged in, it also starts car-plug (plug.py), which looks after them until the cable is unplugged. car-plug starts by itself when the cable is plugged in, so in the car none of this is needed.
+A fourth unit, car-plug (plug.py), runs all the time. It shows the dashboard and starts the others when the cable is plugged in, so in the car none of this is needed. With options, it is told to leave drive.py alone.
 Afterwards it switches pass-through on if the car's engine is on, it stands still and nobody holds the wheel. Without the car it stays off.
 """
 import glob
@@ -19,7 +19,9 @@ import urllib.request
 from pathlib import Path
 
 PROJECT = Path(__file__).parent.parent
-ADDRESS = "http://localhost:7441"
+DASHBOARD = "http://localhost:7441"   # plug.py, which passes on what drive.py shows
+PORT = 7442                           # drive.py itself, when it is started from here
+ADDRESS = f"http://localhost:{PORT}"
 PYTHON = PROJECT / ".venv/bin/python"
 LINKS = {"camera": "/dev/v4l/by-id/*1080P_Pro_Stream*index0", "ESP": "/dev/serial/by-id/*CP2102*", "CAN adapter": "/dev/serial/by-id/*CANable2*"}   # as drive.py finds them
 
@@ -76,7 +78,7 @@ def start_recorder():
 
 def start_drive(options):
     stop_drive()
-    unit("car-drive", PYTHON, "-u", "live/drive.py", *options)
+    unit("car-drive", PYTHON, "-u", "live/drive.py", "--port", str(PORT), *options)
 
 
 def stop_rest():
@@ -115,32 +117,52 @@ def say(s, parts):
     return bool(found)
 
 
+def car_plug():
+    """What plug.py shows, or None when it doesn't run."""
+    try:
+        return json.loads(urllib.request.urlopen(DASHBOARD + "/state", timeout=2).read())["plug"]
+    except OSError:
+        return None
+
+
+def post(address, **what):
+    urllib.request.urlopen(urllib.request.Request(address, json.dumps(what).encode(), {"Content-Type": "application/json"}), timeout=20)
+
+
 if __name__ == "__main__":
     options = sys.argv[1:]
     if options == ["--status"]:
-        s = state()
+        s, plug = state(), car_plug()
+        print(f"plug.py: {plug['text']}. There: {', '.join(name for name, there in plug['devices'].items() if there) or 'no device'}" if plug else "PROBLEM: plug.py does not run")
         sys.exit(say(s, (s or {}).get("parts", [])))
     parts = options[options.index("--only") + 1].split(",") if "--only" in options else ["camera", "car", "esp"]
     if reason := busy(state()):
         sys.exit(f"left as it is: {reason}")
-    systemctl("stop", "car-plug")   # or it would start drive.py again
+    if options and car_plug():
+        post(DASHBOARD + "/hold", on=True)   # or it would start drive.py again
     if options == ["--stop"]:
         stop_drive()
         stop_rest()
         sys.exit()
-    keep_awake()
-    start_recorder()
     if options == ["--flash"]:
+        keep_awake()
         stop_drive()
         sys.exit(subprocess.run(["uvx", "--offline", "--python", "3.13", "platformio", "run", "-t", "upload"], cwd=PROJECT / "firmware/esp").returncode)
-    start_drive(options)
+    if options:
+        keep_awake()
+        start_recorder()
+        start_drive(options)
+    else:
+        if missing := LINKS.keys() - devices():
+            sys.exit(f"not there: {', '.join(missing)}")
+        systemctl("stop", "car-plug")
+        stop_drive()
+        subprocess.run(["systemctl", "--user", "start", "car-plug"], check=True)   # it starts the rest
     end = time.monotonic() + 15
     while problems(s := state(), parts) and time.monotonic() < end and not (s and s["error"]):
         time.sleep(0.3)
     if not problems(s, parts) and "esp" in parts and s["mode"] == "off" and s["speed"] == 0 and abs(s["hands"]) < 0.6:
-        urllib.request.urlopen(urllib.request.Request(ADDRESS + "/set", b'{"mode": "pass"}', {"Content-Type": "application/json"}), timeout=2)
+        post(ADDRESS + "/set", mode="pass")
         time.sleep(0.8)
         s = state()
-    if not options and devices():
-        subprocess.run(["systemctl", "--user", "start", "car-plug"], check=True)
     sys.exit(say(s, parts))

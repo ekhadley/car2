@@ -65,6 +65,7 @@ class FakeCar:
         self.replace = {}           # message ID: data to send in place of the recorded one
         self.can_silent = False
         self.can_closed = False     # drive.py let go of the adapter
+        self.can_open = False       # it sends the car's messages, as the real one does after O and until C
         self.esp_dead = False       # neither answers nor drives the outputs
         self.sensor_broken = False
         self.garble = 0.0           # share of the ESP's answers that arrive damaged
@@ -130,7 +131,7 @@ class FakeCar:
                 data = ((steps & 0xFFF).to_bytes(2, "big") + data[2:4] + bytes([(tenths - 15 * steps & 0xF) << 4 | rate >> 8, rate & 0xFF]) + data[6:])
             if msg_id == "260":
                 data = data[:1] + round(self.seen_torque() * 100).to_bytes(2, "big", signed=True) + data[3:]
-            if not self.can_silent:
+            if self.can_open and not self.can_silent:
                 write(self.can_port, f"t{msg_id}{len(data)}{data.hex().upper()}\r".encode())
 
         while self.running:
@@ -163,6 +164,8 @@ class FakeCar:
                         write(self.esp_port, line)
             # the bus
             asked = read(self.can_port)
+            for command in asked.split(b"\r"):
+                self.can_open = command == b"O" or self.can_open and command != b"C"
             self.can_closed |= asked.startswith(b"C\r") or b"\rC\r" in asked
             if b"V\r" in asked:
                 write(self.can_port, b"b158aa7-dirty fake\r")

@@ -12,11 +12,12 @@ import subprocess
 import sys
 import threading
 import time
-import urllib.request
 import wave
 from pathlib import Path
 
 import numpy as np
+
+import start
 
 DATA = Path(__file__).parent.parent / "data"
 DEVICES = {"046d:0894": "camera", "10c4:ea60": "ESP", "16d0:117e": "CAN adapter"}
@@ -72,14 +73,6 @@ def unplugged():
     return not set(connected().values()) & set(DEVICES.values())
 
 
-def drive_state():
-    """What drive.py shows on its dashboard, or None when it doesn't run."""
-    try:
-        return json.loads(urllib.request.urlopen("http://localhost:7441/state", timeout=1).read())
-    except OSError:
-        return None
-
-
 def sample(state):
     battery = Path("/sys/class/power_supply/BAT0")
     temperatures = [int(p.read_text()) / 1000 for p in Path("/sys/class/hwmon").glob("*/temp1_input") if (p.parent / "name").read_text().strip() == "amdgpu"]
@@ -129,7 +122,7 @@ class Recorder:
         """Sees changes of drive.py and the charger every second, and writes a sample every 5."""
         charging, sampled = None, -1e9
         while True:
-            before, self.state = self.state, drive_state()
+            before, self.state = self.state, start.state()
             if self.state and self.state.get("speed") is not None:
                 self.speed = self.state["speed"]
             now = time.time()

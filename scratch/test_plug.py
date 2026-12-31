@@ -1,22 +1,28 @@
-"""Runs plug.py with the real drive.py on a pretend car, through a plug-in, a dropout and unplugging. Nothing real is connected: python scratch/test_plug.py"""
+"""Runs plug.py and its dashboard with the real drive.py on a pretend car, through a plug-in, a dropout, a hold and unplugging. Nothing real is connected: python scratch/test_plug.py"""
+import json
 import subprocess
 import sys
 import threading
 import time
+import types
+import urllib.request
 
 sys.path.insert(0, "live")
 import plug
 import start
+import web
 from fake_car import FakeCar
 
-PORT = 7599
-started = time.monotonic()
-there, car, process, heard = set(), None, None, []
+PORT, plug.PORT = 7599, 7600
+DASHBOARD = f"http://127.0.0.1:{plug.PORT}"
+VIDEO = "data/drive_2026-12-25_09-47-08"
+begun = time.monotonic()
+there, car, process, lid, heard = set(), None, None, True, []
 
 
 def note(what):
     heard.append(what)
-    print(f"{time.monotonic() - started:5.1f} s  {what}", flush=True)
+    print(f"{time.monotonic() - begun:5.1f} s  {what}", flush=True)
 
 
 def connect(speed=0.0):
@@ -30,13 +36,21 @@ def disconnect():
     car.unplug_esp()
 
 
-def start_drive(options):
-    global process
+def stop_drive():
     if process:
         process.kill()
         process.wait()
+
+
+def start_drive(options):
+    global process
+    stop_drive()
     note("(starts drive.py)")
-    process = subprocess.Popen([sys.executable, "live/drive.py", "--no-record", "--quiet", "--port", str(PORT), "--only", "car,esp", "--esp", car.esp_path, "--can", car.can_path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    process = subprocess.Popen([sys.executable, "live/drive.py", "--no-record", "--quiet", "--port", str(PORT), "--esp", car.esp_path, "--can", car.can_path, "--video", VIDEO + ".mkv", "--aim", VIDEO + ".aim.json", "--at", "474"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def systemctl(*words):
+    return types.SimpleNamespace(stdout="active" if words[1] == "car-recorder" or process and process.poll() is None else "failed" if process else "inactive")
 
 
 def say(what):
@@ -44,45 +58,68 @@ def say(what):
     return subprocess.Popen(["true"])
 
 
+def shown():
+    return json.loads(urllib.request.urlopen(DASHBOARD + "/state").read())
+
+
 def until(wanted, seconds=20):
     end = time.monotonic() + seconds
     while not wanted():
-        assert time.monotonic() < end, (heard, start.state())
+        assert time.monotonic() < end, (heard, shown()["plug"])
         time.sleep(0.05)
 
 
-lid = True
-plug.lid_open, plug.show_dashboard = lambda: lid, lambda: note("(dashboard)")
-start.ADDRESS, start.devices, start.start_drive, plug.say = f"http://127.0.0.1:{PORT}", lambda: there, start_drive, say
-mode = lambda: (start.state() or {}).get("mode")
+start.ADDRESS, start.devices, start.start_drive, start.stop_drive, start.systemctl = f"http://127.0.0.1:{PORT}", lambda: there, start_drive, stop_drive, systemctl
+start.keep_awake, start.stop_rest = lambda: note("(stays awake)"), lambda: note("(may sleep)")
+plug.say, plug.loudness, plug.set_loudness = say, lambda: ("0.70", False), lambda *what: note(f"(volume {what[0]})")
+plug.lid_open, plug.desktop, plug.show_dashboard = lambda: lid, lambda: ("desk", "wayland-1"), lambda name, socket, in_front: note(f"(window, {'in front' if in_front else 'behind'})")
+mode = lambda: shown().get("mode")
+how = lambda: shown()["plug"]["how"]
 try:
+    plug.watch.tick()
+    web.serve(plug.Page, plug.PORT)
+    threading.Thread(target=plug.watch.run, daemon=True).start()
+    assert how() == "idle" and "source" not in shown() and b"Gale and the car" in urllib.request.urlopen(DASHBOARD).read()
+    assert heard == ["(window, behind)"], heard
     connect()
-    watching = threading.Thread(target=plug.watch, daemon=True)
-    watching.start()
+    until(lambda: "chime" in heard, 1)
     until(lambda: mode() == "pass")
-    note("(pass-through is on)")
-    until(lambda: "no picture" in heard)   # the pretend car has no camera
+    until(lambda: "ready" in heard)
+    picture = urllib.request.urlopen(DASHBOARD + "/picture.jpg?0")
+    assert picture.read()[:2] == b"\xff\xd8" and int(picture.headers["X-Number"]) > 0
+
     car.say("0B4", FakeCar.steady(25.0)[1][2])
-    until(lambda: start.state()["speed"] > 20)
+    until(lambda: shown()["speed"] > 20)
     note("(the car moves)")
     disconnect()
     until(lambda: "unplugged" in heard)
     connect(speed=25.0)
-    until(lambda: mode() == "pass" and not start.state()["error"])
-    assert start.state()["speed"] > 20
+    until(lambda: mode() == "pass" and not shown()["error"])
+    assert shown()["speed"] > 20
     note("(pass-through is on again, while moving)")
+
+    process.kill()
+    until(lambda: heard.count("(starts drive.py)") == 3)
+    until(lambda: mode() == "pass")
+    note("(drive.py was killed, and is back)")
+
     car.say("0B4", FakeCar.steady(0.0)[1][2])
-    until(lambda: start.state()["speed"] == 0)
-    note("(the car stands still)")
-    assert heard.count("(dashboard)") == 1, heard
+    until(lambda: shown()["speed"] == 0)
+    start.post(DASHBOARD + "/hold", on=True)
+    stop_drive()
+    time.sleep(4)
+    assert how() == "held" and heard.count("(starts drive.py)") == 3, heard
+    start.post(DASHBOARD + "/hold", on=False)
+    until(lambda: mode() == "pass")
+    note("(held for a while, and started again)")
+
     lid = False
     time.sleep(1)
     lid = True
     time.sleep(1)
     disconnect()
-    until(lambda: not watching.is_alive())
-    assert heard.count("(starts drive.py)") == 2 and heard.count("(dashboard)") == 2 and heard[-1] == "ended", heard
+    until(lambda: how() == "idle", 10)
+    assert heard[-3:] == ["ended", "(volume 0.70)", "(may sleep)"], heard
     print("ok")
 finally:
-    if process:
-        process.kill()
+    stop_drive()

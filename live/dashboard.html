@@ -43,7 +43,7 @@ input[type=number] { width: 74px; background: var(--bg); color: var(--text); bor
 input[type=range] { width: 150px; accent-color: var(--wanted); }
 dl { display: grid; grid-template-columns: 1fr auto; gap: 3px 10px; margin: 0; }
 dt { color: var(--dim); } dd { margin: 0; text-align: right; }
-.bad { color: var(--bad); } .wait { color: var(--wait); }
+.bad { color: var(--bad); } .good { color: var(--good); } .wait { color: var(--wait); }
 #events { flex: 1; min-height: 90px; overflow: auto; font-size: 13px; }
 #events div { display: flex; gap: 10px; } #events time { color: var(--dim); }
 summary { color: var(--dim); font-size: 13px; cursor: pointer; }
@@ -70,7 +70,7 @@ summary { color: var(--dim); font-size: 13px; cursor: pointer; }
         <div class="big"><b id="blinker">–</b><span>blinker</span></div>
         <div class="big"><b id="recording">–</b><span>recording</span></div>
     </div>
-    <div class="panel" id="error" hidden><h2 class="bad">Something failed. The push is off and stays off.</h2><b></b><details><summary>Where it happened</summary><pre></pre></details><button id="again">Start again</button></div>
+    <div class="panel" id="error" hidden><h2 class="bad">Something failed. The push is off.</h2><b></b><details><summary>Where it happened</summary><pre></pre></details><button id="again">Start again</button></div>
     </div>
     <div id="view">
         <div id="stage"><img id="picture" alt=""><canvas id="overlay"></canvas><div id="recorded" hidden>Recorded drive</div></div>
@@ -82,7 +82,8 @@ summary { color: var(--dim); font-size: 13px; cursor: pointer; }
         </div>
     </div>
     <div id="side">
-        <div class="panel"><h2>Source</h2><select id="source"></select><div class="key" id="source-note"></div><h2 id="model-title">What looks at the road</h2><select id="model"><option value="openpilot">openpilot's driving model</option><option value="ours">Our lane network</option></select>
+        <div class="panel" id="plug" hidden><h2>Gale and the car</h2><dl id="devices"></dl><button id="release" hidden>Start</button></div>
+        <div class="panel" id="choices"><h2>Source</h2><select id="source"></select><div class="key" id="source-note"></div><h2 id="model-title">What looks at the road</h2><select id="model"><option value="openpilot">openpilot's driving model</option><option value="ours">Our lane network</option></select>
             <div class="row" id="film"><span>Record the video <span class="key" id="film-note"></span></span><button data-film="on">on</button><button data-film="off">off</button></div></div>
         <div class="panel" id="controls">
             <div id="modes"><button data-mode="off">Off</button><button data-mode="pass">Pass through</button><button data-mode="lane">Follow lane</button></div>
@@ -338,7 +339,7 @@ function show() {
     const [label, color] = STATES[now.state] ?? [now.state, "dim"]
     $("state").textContent = now.error ? "Error" : now.mode === "angle" || now.mode === "push" ? `Test: ${label.toLowerCase()}` : label
     $("banner").style.setProperty("--color", COLOR[now.error ? "bad" : color])
-    $("why").textContent = now.why || (now.state === "steering" && now.mode === "lane" && now.picture.unclear > 1 ? "lines unclear: be ready to steer" : "")
+    $("why").textContent = now.why || (now.state === "off" && now.plug ? now.plug.text : "") || (now.state === "steering" && now.mode === "lane" && now.picture.unclear > 1 ? "lines unclear: be ready to steer" : "")
     $("why").className = now.state === "off" || now.state === "pass" ? "bad" : ""
     $("speed").textContent = now.speed === null ? "–" : (now.speed * 2.23694).toFixed(0)
     $("gear").textContent = now.gear ?? "–"
@@ -353,6 +354,7 @@ function show() {
     $("model").disabled = now.mode === "lane"
     $("place-line").textContent = model === "openpilot" ? "the middle of the lane" : "where it aims"
     $("source").disabled = !source.test && !now.error && ["lane", "angle", "push"].includes(now.mode)
+    $("choices").hidden = false
     $("controls").hidden = $("tests").hidden = !now.parts.includes("esp")
     $("stage").style.visibility = now.parts.includes("camera") ? "" : "hidden"
     for (const b of document.querySelectorAll("[data-mode]")) b.classList.toggle("on", b.dataset.mode === now.mode)
@@ -367,8 +369,7 @@ function show() {
     chart("places", [["place", COLOR.actual]], 0.6, [-1, -0.5, 0, 0.5, 1])
     drawLane()
     health()
-    const events = now.events.toReversed().map(([t, text]) => { const row = document.createElement("div"), when = document.createElement("time"); when.textContent = new Date(t * 1000).toTimeString().slice(0, 8); row.append(when, text); return row })
-    $("events").replaceChildren(...events)
+    showEvents([...now.events, ...(now.plug?.events ?? [])].sort((a, b) => a[0] - b[0]))
 }
 
 function showError(text) {
@@ -377,10 +378,46 @@ function showError(text) {
     $("error").querySelector("b").textContent = text.trim().split("\n").at(-1)
 }
 
+// What plug.py says about the devices and about drive.py. It is there whenever Gale is on. drive.py on its own doesn't have it
+function showPlug(plug) {
+    const rows = Object.entries(plug.devices).map(([name, there]) => [name, there ? "connected" : "not there", there ? "good" : plug.how === "idle" ? "" : "bad"])
+    rows.push(["Program", plug.text, ["ready"].includes(plug.how) ? "good" : ["failing", "fault", "bootloader", "no picture"].includes(plug.how) ? "bad" : ""])
+    if (plug.trouble) rows.push(["Last failure", plug.trouble.split("\n").at(-1), "wait"])
+    $("devices").replaceChildren(...rows.flatMap(([name, text, level]) => { const dt = document.createElement("dt"), dd = document.createElement("dd"); dt.textContent = name; dd.textContent = text; dd.className = level; return [dt, dd] }))
+    $("plug").hidden = false
+    $("release").hidden = !plug.held
+}
+$("release").onclick = () => post("/hold", { on: false })
+
+function showWithoutDrive(plug) {
+    now = {}
+    showError(plug.trouble)
+    $("again").hidden = true   // plug.py does that by itself
+    $("state").textContent = plug.text.replace(/\.$/, "")
+    $("banner").style.setProperty("--color", COLOR[["failing", "bootloader", ...Object.keys(plug.devices)].includes(plug.how) ? "bad" : plug.how === "starting" ? "wait" : "dim"])
+    $("why").textContent = ""
+    for (const id of ["speed", "gear", "pedal", "blinker", "recording"]) $(id).textContent = "–"
+    $("choices").hidden = $("controls").hidden = $("tests").hidden = true
+    $("stage").style.visibility = "hidden"
+    $("health").textContent = ""
+    showEvents(plug.events)
+}
+
+function showEvents(events) {
+    $("events").replaceChildren(...events.toReversed().map(([t, text]) => { const row = document.createElement("div"), when = document.createElement("time"); when.textContent = new Date(t * 1000).toTimeString().slice(0, 8); row.append(when, text); return row }))
+}
+
 async function followState() {
     try {
         const next = await (await fetch("/state")).json()
+        if (next.plug) showPlug(next.plug)
+        if (!next.source || (next.plug && !next.time && !next.error)) {   // drive.py doesn't run, or is still starting
+            showWithoutDrive(next.plug)
+            setTimeout(followState, 250)
+            return
+        }
         showError(next.error)
+        $("again").hidden = false
         showSource(next.source)
         model = next.model
         if (next.time && next.time !== now.time) {
@@ -398,7 +435,7 @@ async function followState() {
         if (!(error instanceof TypeError)) throw error   // fetch reports a server that is gone this way
         $("state").textContent = "No connection"
         $("banner").style.setProperty("--color", COLOR.bad)
-        $("why").textContent = "drive.py is not running, or not reachable"
+        $("why").textContent = "the dashboard on Gale does not answer"
         await new Promise(done => setTimeout(done, 500))
     }
     setTimeout(followState, 50)
