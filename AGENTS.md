@@ -19,12 +19,12 @@ From the repository root, run `uv sync --locked` and `source .venv/bin/activate`
 Replace `DRIVE` with the recording’s filename stem. Run these commands in order.
 
 ```sh
-python lanes.py data/DRIVE.mkv
-python track.py data/DRIVE.res18.json
-python steer.py data/DRIVE.res18-clean.json
+python live/lanes.py data/DRIVE.mkv
+python live/track.py data/DRIVE.res18.json
+python live/steer.py data/DRIVE.res18-clean.json
 ```
 
-Tracking rewrites the cleaned file. Rerun steering afterward to restore wheel angles. With Tailscale running and a matching MP4 in `data/`, start `python viewer.py` and open `http://localhost:7440`.
+Tracking rewrites the cleaned file. Rerun steering afterward to restore wheel angles. With Tailscale running and a matching MP4 in `data/`, start `python video/viewer.py` and open `http://localhost:7440`.
 
 ## Coding style
 
@@ -34,11 +34,11 @@ Use four spaces, `snake_case` for modules and functions, and uppercase constants
 
 Use the offline scripts for validation. Nothing real is connected or moved by these:
 
-- After changes to the live program, run `python test_drive.py`, and after changes to `core.c`, `python firmware/esp/test_core.py`.
+- After changes to the live program, run `python live/test_drive.py`, and after changes to `core.c`, `python firmware/esp/test_core.py`.
 
-- Compare matching raw and cleaned runs with `python evals.py data/DRIVE.res18.json data/DRIVE.res18-clean.json --list` to locate `WRONG` frames.
+- Compare matching raw and cleaned runs with `python video/evals.py data/DRIVE.res18.json data/DRIVE.res18-clean.json --list` to locate `WRONG` frames.
 - Tune only on the default `tune` split. Reserve `--split test` for held-out evaluation.
-- Run `python stress.py` to check glare, blur, and camera shifts on labeled clips.
+- Run `python video/stress.py` to check glare, blur, and camera shifts on labeled clips.
 
 Keep `drive.py` with real devices, `drive_test.py`, `push.py`, `hold_angle.py`, `fail_*.py` and `probe_*.py` out of routine checks. They can transmit commands to the vehicle, and `drive.py`, `push.py`, `hold_angle.py` and `fail_midpush.py` can move the steering wheel.
 

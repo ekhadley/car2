@@ -141,7 +141,7 @@ Limits that openpilot keeps on these cars, to copy: at most 1500, raise by at mo
 
 ## What this car sends
 
-From parked logs on 2026-12-24, engine off and on: 99 message IDs, about 1,000 messages per second. `python canlog.py SECONDS` on Gale records, and the logs are `data/can_*.log`. Bytes count from 0.
+From parked logs on 2026-12-24, engine off and on: 99 message IDs, about 1,000 messages per second. `python scratch/canlog.py SECONDS` on Gale records, and the logs are `data/can_*.log`. Bytes count from 0.
 
 | Signal | Message | Where | Checked |
 |---|---|---|---|
@@ -178,7 +178,7 @@ It sends `0x2E4` 100 times a second for 5 seconds with the "please steer" bit of
 
 1. Wire the pigtail as below, with the `120R` jumper off. Park outside, because the engine has to run.
 2. Engine on, in Park, parking brake on, wheel centered. **Hands and arms off the wheel.**
-3. On Gale: `cd ~/lanecam && python probe_lka.py`. It takes about 20 seconds, and Ctrl+C stops it.
+3. On Gale: `cd ~/wgmn/car && python scratch/probe_lka.py`. It takes about 20 seconds, and Ctrl+C stops it.
 4. Watch for warning lights. If one comes on, turn the car off and on again. Don't drive until the light is gone and the steering feels normal.
 
 | Result | Meaning |
@@ -306,7 +306,7 @@ The wire colors are from the seller's pin map for this pigtail, and they are not
 - Take off the `120R` jumper, because the car's bus already has its resistors. With the car off, pins 6 and 14 should read about 60 ohms between them.
 - **The adapter runs a patched slcan firmware**, `firmware/canable_listen_only_fixed.bin`. The seller's firmware ignores the listen-only command and stays in normal mode. Don't flash the stock one for use in the car. `firmware/listen_only_fix.patch` is the change, against commit `b158aa7` of [canable2-fw](https://github.com/normaldotcom/canable2). The seller's firmware is saved as `firmware/canable_original.bin`.
 - To flash: plug in while holding BOOT, then `dfu-util -d 0483:df11 -a 0 -s 0x08000000:leave -D FILE.bin`.
-- To check listen-only: with nothing wired to the adapter and right after plugging it in, run `python firmware/silent_test.py`. Error register `0` after the `M1` sends and `10` after the `M0` sends is a pass. Never run it in the car, because it sends messages.
+- To check listen-only: with nothing wired to the adapter and right after plugging it in, run `python scratch/silent_test.py`. Error register `0` after the `M1` sends and `10` after the `M0` sends is a pass. Never run it in the car, because it sends messages.
 - It is a serial port, `/dev/ttyACM0`. Commands end with a carriage return: `S6` for 500 kbit/s, `M1` for listen-only, `O` to open, `C` to close. `M1` must come before `O`, and it is off after every replug.
 - Tav and Gale have the drivers. Opening the port needs the `uucp` group.
 - A normal send needs another device on the bus to acknowledge it, so sending from the adapter alone on a desk fails. In the car, the other computers acknowledge it.
@@ -322,9 +322,9 @@ The wire colors are from the seller's pin map for this pigtail, and they are not
 **Order:**
 
 1. Start the engine whenever you like. With the relays off, the steering is stock.
-2. On Gale: `cd ~/lanecam && tmux new -d -s hold "python -u hold.py >> hold.out 2>&1"`. The relays stay off.
-3. Hands off the wheel, `python passthrough.py`: the relays switch, and the driver's push passes through the ESP from now on.
-4. `python push.py 20`, or `python hold_angle.py 10 -10`. Both move the wheel.
+2. On Gale: `cd ~/wgmn/car && tmux new -d -s hold "python -u scratch/hold.py >> hold.out 2>&1"`. The relays stay off.
+3. Hands off the wheel, `python scratch/passthrough.py`: the relays switch, and the driver's push passes through the ESP from now on.
+4. `python scratch/push.py 20`, or `python scratch/hold_angle.py 10 -10`. Both move the wheel.
 5. To go back to the sensor: `echo off > LEVELS`. With the relays off, the ESP can be reprogrammed or unplugged while the engine runs.
 
 **Results through the relays, 2026-12-29, 18:45 to 19:03, engine on, in Park.** No fault in any of them (`0x394` stayed 0, `1381` stayed `5300`):
@@ -352,9 +352,9 @@ The wire colors are from the seller's pin map for this pigtail, and they are not
 
 ```sh
 systemd-run --user --unit stay-awake systemd-inhibit --what=sleep:idle:handle-lid-switch sleep infinity
-systemd-run --user --unit pass-log -p Restart=always -p RestartSec=3 -p StartLimitIntervalSec=0 --working-directory=$HOME/wgmn/car /usr/bin/python -u pass_log.py
-systemd-run --user --unit can-log -p Restart=always -p RestartSec=3 -p StartLimitIntervalSec=0 --working-directory=$HOME/wgmn/car /usr/bin/python -u -c 'import drive_log as d; d.forever("bus", d.log_bus, d.FOLDER / f"can_{d.DATE}_drivelog.log")'
-systemd-run --user --unit lane-cam -p Restart=always -p RestartSec=3 -p StartLimitIntervalSec=0 $HOME/lanecam/record.sh
+systemd-run --user --unit pass-log -p Restart=always -p RestartSec=3 -p StartLimitIntervalSec=0 --working-directory=$HOME/wgmn/car /usr/bin/python -u scratch/pass_log.py
+systemd-run --user --unit can-log -p Restart=always -p RestartSec=3 -p StartLimitIntervalSec=0 --working-directory=$HOME/wgmn/car /usr/bin/python -u -c 'import sys; sys.path.insert(0, "scratch"); import drive_log as d; d.forever("bus", d.log_bus, d.FOLDER / f"can_{d.DATE}_drivelog.log")'
+systemd-run --user --unit lane-cam -p Restart=always -p RestartSec=3 -p StartLimitIntervalSec=0 $HOME/wgmn/car/scratch/record.sh
 ```
 
 Gale has two USB ports, so it is the ESP and either the CAN adapter or the camera. Afterwards: `systemctl --user stop pass-log can-log lane-cam stay-awake`, and copy the files of that day from `~/lanecam`. To record a drive on stock steering instead, run `drive_log.py` alone. `pass_log.py` and `drive_log.py` both use the ESP, so never run both.
@@ -425,9 +425,9 @@ The relay reconnects red to black and green to white whenever the ESP is not in 
 | From the first opening until the bouncing ends | 2.2 to 2.6 ms | 6.5 to 8.2 ms |
 | Bouncing ends, after the relay pin changes | 4.0 to 4.4 ms | 10.1 to 10.9 ms (first), 12.9 ms (second) |
 
-This covers a 5 V supply and the ESP's `VIN`, which differed little. The ESP ran both coils at once from Tav's USB for over a minute without dropping out. After a crash the ESP's outputs die at the reset, so a wire has no signal until its relay falls back: about 6 ms, then bouncing until 13 ms on the slower board. That is close to the 15 ms at which the computer has started to react. The AITRIP boards in the car have not been timed. `firmware/relay_timing.py` measures it, and its first line has the wiring.
+This covers a 5 V supply and the ESP's `VIN`, which differed little. The ESP ran both coils at once from Tav's USB for over a minute without dropping out. After a crash the ESP's outputs die at the reset, so a wire has no signal until its relay falls back: about 6 ms, then bouncing until 13 ms on the slower board. That is close to the 15 ms at which the computer has started to react. The AITRIP boards in the car have not been timed. `scratch/relay_timing.py` measures it, and its first line has the wiring.
 
-**A crash resets the ESP within 50 ms.** The chip's RTC watchdog, set through its registers to 50 ms, reset it 46 to 48 ms after the last sign of life in 8 of 8 tries: a program error, an endless loop, and a loop with interrupts off. It did not go off during 6 seconds of normal running. The reset lets go of `D23`, so no separate toggle circuit is needed. `firmware/watchdog_test.py` repeats this. `esp_main.py` uses it.
+**A crash resets the ESP within 50 ms.** The chip's RTC watchdog, set through its registers to 50 ms, reset it 46 to 48 ms after the last sign of life in 8 of 8 tries: a program error, an endless loop, and a loop with interrupts off. It did not go off during 6 seconds of normal running. The reset lets go of `D23`, so no separate toggle circuit is needed. `scratch/watchdog_test.py` repeats this. `esp_main.py` uses it.
 
 **The box:** a printed case for the ESP and two AITRIP 3V relay boards (Amazon B08W3XDNGK, high-level trigger, coil `JQC3F-03VDC-C`), which replace the HCW-253 boards measured above. All parts are printed; the lid has not been tried on it yet. It is 87 x 112 x 36 mm, has a clamp for the five wires (ground, black, red, white, green) and one that holds the USB cable next to its plug, and its lid is taped on. The ESP lies with its pins up. A test print fit the ESP, the plug and the wires. It works in the car. There is no mount for the resistors, the transistor or other loose parts. The files are in `~/wgmn/printer/prints/steering-box/`.
 
@@ -436,7 +436,7 @@ This covers a 5 V supply and the ESP's `VIN`, which differed little. The ESP ran
 The AITRIP relays stay in the car for road use, and their contact resistance is measured over time (Ethan, 2026-12-29). They are made for large currents, and the signals draw only about 2.5 mA (calculated from the 1k load). A film on the contacts could raise the resistance until the computer reports `C1513` and the assist stops. How likely that is with these relays is unknown.
 
 - **With a multimeter:** car off, ESP unplugged, meter zeroed by touching its probes together. Measure from the red wire to the black one and from the green wire to the white one, on the wires at the relays' screw terminals, so that the terminals are included. Wiggling the wires shows a loose one. Switching the relays can rub a film off, so a reading taken before they click shows more.
-- **With `python eps_record.py 30`:** engine on, in Park, hands off, relays off. The average of `v21` + `v22` includes the long wires, but one step of either voltage is about 8 ohms, so it only shows large changes. It was 5.03 V before the relays and the long wires (measured 2026-12-28).
+- **With `python scratch/eps_record.py 30`:** engine on, in Park, hands off, relays off. The average of `v21` + `v22` includes the long wires, but one step of either voltage is about 8 ohms, so it only shows large changes. It was 5.03 V before the relays and the long wires (measured 2026-12-28).
 - **Reading it:** good contacts should be well under 1 ohm (general knowledge). About 35 ohms per wire is the most that the computer's allowed sum leaves room for (calculated, see "The torque sensor plug"). A trend or a jumping value says more than any single limit. If it gets worse, the options are switching the relays a few times, new ones of the same kind, or a small signal relay with gold-plated contacts such as the Omron `G5V-2-H1-DC5` (about $4, needs a transistor, a diode and its own mounting spot).
 
 | Date | Red to black | Green to white | `v21` + `v22` | Notes |
@@ -576,7 +576,7 @@ The first table is for the earlier programs, and the second for `drive.py`. All 
 
 **Why the push limit is on the ESP:** the ESP is the last step before the steering computer, so its limit also holds when a program on the laptop is wrong. It costs very little: raising it means reinstalling `esp_main.py`, which works with the engine running and the relays off. The laptop can always use a lower limit. The ESP is not on the car's bus, so anything that needs the brake, speed or wheel angle has to be on the laptop, unless the ESP gets its own bus connection.
 
-**The ESP:** an ESP32 DevKit V1 (chip ESP32-D0WD-V3) with MicroPython 1.29.0, on Gale's USB. `firmware/esp_main.py` is its `main.py`. `D25` and `D26` are its two analog outputs, 8 bits each. When no command comes for 200 ms it only drops the added push. To install it: `uvx mpremote connect /dev/ttyUSB0 cp esp_main.py :main.py`.
+**The ESP:** an ESP32 DevKit V1 (chip ESP32-D0WD-V3) with MicroPython 1.29.0, on Gale's USB. `scratch/esp_main.py` is its `main.py`. `D25` and `D26` are its two analog outputs, 8 bits each. When no command comes for 200 ms it only drops the added push. To install it: `uvx mpremote connect /dev/ttyUSB0 cp esp_main.py :main.py`.
 
 - Use pin 1 as ground, never the frame (see "Where everything goes"), and Gale has run on its battery while the circuit is connected. The ESP's USB is not isolated, so a charger could add a second path to ground or noise on the signals (Claude's caution, not tested). The cost is Gale's battery life on a drive.
 - Don't power anything from pin 3, which supplies the sensor.

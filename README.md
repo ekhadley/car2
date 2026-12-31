@@ -11,7 +11,7 @@ Status on 2026-12-31: **everything is connected in one program, `drive.py`, whic
 
 ## Driving
 
-On Gale, in `~/wgmn/car`: `.venv/bin/python drive.py`, then open http://localhost:7441. The page also opens on the phone over Tailscale. The docstring of `drive.py` has the options.
+On Gale, in `~/wgmn/car`: `.venv/bin/python live/drive.py`, then open http://localhost:7441. The page also opens on the phone over Tailscale. The docstring of `drive.py` has the options.
 
 - **Modes:** Off (relays off), Pass through, and Follow lane. The cruise control main switch also starts and ends lane following. Two test modes hold an angle or push with a fixed torque, also while parked.
 - **What it does when you steer or brake** can be switched on the page, because it isn't decided yet: give way and come back, or stop; go on, or wait.
@@ -19,9 +19,9 @@ On Gale, in `~/wgmn/car`: `.venv/bin/python drive.py`, then open http://localhos
 - **When openpilot's model is unsure of both lines**, it keeps steering, beeps after 1 second, and gives up after 4.
 - **When our network's lines are bad**, the page shows the points that the network gave in red, says what is wrong (missing, ragged, jumped, or not fitting the other line), and draws the line that it assumes dashed. While steering, it beeps after 1 second without both lines. When it loses the lane, the push fades over 0.7 seconds instead of ending at once, so that the wheel doesn't spring back in a curve. That also means it steers without seeing the lane for up to 1.7 seconds.
 - **In pass-through it still shows the angle that it would steer to**, next to the real one. That compares it with the driver without letting it steer.
-- **At the desk:** `python drive.py --test drive_2026-12-25_09-47-08 --at 440` plays a recorded drive, with a pretend car and ESP. "Source" on the page switches between the recorded drives and the real camera and car, and the bar under the picture pauses and moves the recording. The menu lists the drives in `data/` that have a `DRIVE.aim.json`, which `drive.py` writes with each recording. For any other drive, `calibrate.py --old` writes it. It plays only the parts listed in `data/DRIVE.parts.json`, if there is one. The night drive of 2026-12-30, 17:08:30, is joined from the usable stretches of ten recordings, because the camera's USB connection kept dropping. Its car log is cut to match.
-- **After the camera was moved:** record a few minutes of straight road, then `python calibrate.py data/DRIVE.mkv --start S --end S`. When the camera points far from where it did on the first drive, it needs a rough shift too (`--near`, explained in its docstring). In the drive of 2026-12-25 the camera pointed 14 pixels to the side, and the wanted angle was wrong by 2 to 3 degrees until that was corrected.
-- **Afterwards:** copy `data/drive_DATE.*` to Tav and run `python finish.py data/drive_DATE.mkv`. The viewer then shows the drive with the real wheel angle, the pushes and when it was steering.
+- **At the desk:** `python live/drive.py --test drive_2026-12-25_09-47-08 --at 440` plays a recorded drive, with a pretend car and ESP. "Source" on the page switches between the recorded drives and the real camera and car, and the bar under the picture pauses and moves the recording. The menu lists the drives in `data/` that have a `DRIVE.aim.json`, which `drive.py` writes with each recording. For any other drive, `calibrate.py --old` writes it. It plays only the parts listed in `data/DRIVE.parts.json`, if there is one. The night drive of 2026-12-30, 17:08:30, is joined from the usable stretches of ten recordings, because the camera's USB connection kept dropping. Its car log is cut to match.
+- **After the camera was moved:** record a few minutes of straight road, then `python live/calibrate.py data/DRIVE.mkv --start S --end S`. When the camera points far from where it did on the first drive, it needs a rough shift too (`--near`, explained in its docstring). In the drive of 2026-12-25 the camera pointed 14 pixels to the side, and the wanted angle was wrong by 2 to 3 degrees until that was corrected.
+- **Afterwards:** copy `data/drive_DATE.*` to Tav and run `python video/finish.py data/drive_DATE.mkv`. The viewer then shows the drive with the real wheel angle, the pushes and when it was steering.
 
 | File | Job |
 |---|---|
@@ -34,7 +34,7 @@ On Gale, in `~/wgmn/car`: `.venv/bin/python drive.py`, then open http://localhos
 | `recordings.py` | finds the recorded drives that can be played |
 | `fake_car.py`, `test_drive.py` | the pretend car, and tests of the whole program with it, including failures |
 
-**Tests, nothing real connected:** `python test_drive.py` (about 25 s, needs the drive of 2026-12-25 and its CAN log in `data/`) and `python firmware/esp/test_core.py`.
+**Tests, nothing real connected:** `python live/test_drive.py` (about 25 s, needs the drive of 2026-12-25 and its CAN log in `data/`) and `python firmware/esp/test_core.py`.
 
 **Driving in pass-through without `drive.py`:** `pass_log.py` does it with the older ESP program and logs it, and `drive_log.py` logs a drive on stock steering. The commands are under "Drive in pass-through" in `notes/power_steering_computer.md`.
 
@@ -44,12 +44,12 @@ On Gale, in `~/wgmn/car`: `.venv/bin/python drive.py`, then open http://localhos
 |---|---|---|
 | Record, on Gale | `~/lanecam/record.sh` (`record.sh` here is a copy) | `~/lanecam/drive_DATE.mkv`, 1280x720 MJPEG, 30-40 GB per hour. Copy it to `data/` |
 | Browser copy | `ffmpeg -i data/DRIVE.mkv -c:v h264_nvenc -preset p4 -cq 28 -g 15 -pix_fmt yuv420p -movflags +faststart data/DRIVE.mp4` | video for the viewer |
-| Detect | `python lanes.py data/DRIVE.mkv` | `DRIVE.res18.json`, raw points of the two lines. About 100 frames/s on Tav |
-| Clean | `python track.py data/DRIVE.res18.json` | `DRIVE.res18-clean.json`, a trusted lane or "off" for each frame |
-| Steer | `python steer.py data/DRIVE.res18-clean.json` | adds the wheel angle to that file. Rerun it after every `track.py` |
-| openpilot | `python comma.py data/DRIVE.mkv` | `DRIVE.comma.npz`: the lanes, path, steering and speed from openpilot 1.0's driving model. |
-| Simulate | `python simulate.py data/DRIVE.mkv START END` | `figures/simulated_*.mp4`: both systems steer a simulated car through that part of the drive, side by side |
-| Watch | `job start car-viewer -- .venv/bin/python viewer.py` | http://tav:7440, and `/label` for labeling |
+| Detect | `python live/lanes.py data/DRIVE.mkv` | `DRIVE.res18.json`, raw points of the two lines. About 100 frames/s on Tav |
+| Clean | `python live/track.py data/DRIVE.res18.json` | `DRIVE.res18-clean.json`, a trusted lane or "off" for each frame |
+| Steer | `python live/steer.py data/DRIVE.res18-clean.json` | adds the wheel angle to that file. Rerun it after every `track.py` |
+| openpilot | `python live/comma.py data/DRIVE.mkv` | `DRIVE.comma.npz`: the lanes, path, steering and speed from openpilot 1.0's driving model. |
+| Simulate | `python video/simulate.py data/DRIVE.mkv START END` | `figures/simulated_*.mp4`: both systems steer a simulated car through that part of the drive, side by side |
+| Watch | `job start car-viewer -- .venv/bin/python video/viewer.py` | http://tav:7440, and `/label` for labeling |
 
 Use the python in `.venv`. The docstring at the top of each script describes its method and its output.
 
@@ -63,8 +63,8 @@ Git holds the code, the labels with their pictures, and the viewer's marks. Driv
 ## Evaluation
 
 - `data/labels/labels.jsonl` holds hand labels for 150 of the 215 pictures in `frames.json`. **They can't be regenerated.** If a picture appears twice, the last line counts.
-- `python evals.py RUN.json ...` scores runs. "WRONG" means a trusted lane whose center is over 30 cm off, or a lane where there is none.
-- `python stress.py` repeats this with damaged video. `python gallery.py data/DRIVE.res18.json` makes `figures/raw_vs_clean.html`.
+- `python video/evals.py RUN.json ...` scores runs. "WRONG" means a trusted lane whose center is over 30 cm off, or a lane where there is none.
+- `python video/stress.py` repeats this with damaged video. `python video/gallery.py data/DRIVE.res18.json` makes `figures/raw_vs_clean.html`.
 - **Choose settings on the tune split only.** The test split has not been scored. The limits in `track.py` were chosen after looking at the whole drive, so only a new drive is a fully fair test.
 - Don't rerun `pick_frames.py`: it picks the pictures that the labels belong to.
 
@@ -103,7 +103,7 @@ The two wrong ones, at 4:32 and 17:26, are where the right edge leads away at a 
 
 - **Camera:** Logitech "1080P Pro Stream", taped behind the mirror. It needs a rigid mount. Current aim, measured on 2026-12-30: far end of the road 57% of the way down the picture and 47% across.
 - **Steering:** an ESP32 between the torque sensor and the power steering computer. Wiring and use are in `notes/power_steering_computer.md`.
-- **CAN adapter:** an MKS CANable V2.0 Pro, with patched firmware because the seller's ignores listen-only mode. It goes on the OBD port with its termination off, in listen-only mode while driving. Wiring and firmware are in `notes/power_steering_computer.md`. On Gale, `python canlog.py` in `~/lanecam` records, and `python probe_lka.py` is the parked test of the power steering computer, which sends to the car. Both need `can_adapter.py` next to them. Steering angle, driver torque, pedals, gear and blinkers were read from the parked car on 2026-12-24.
+- **CAN adapter:** an MKS CANable V2.0 Pro, with patched firmware because the seller's ignores listen-only mode. It goes on the OBD port with its termination off, in listen-only mode while driving. Wiring and firmware are in `notes/power_steering_computer.md`. On Gale, `python scratch/canlog.py` in `~/lanecam` records, and `python scratch/probe_lka.py` is the parked test of the power steering computer, which sends to the car. Both need `can_adapter.py` next to them. Steering angle, driver torque, pedals, gear and blinkers were read from the parked car on 2026-12-24.
 
 ## Next
 

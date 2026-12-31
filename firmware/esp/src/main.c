@@ -7,6 +7,7 @@
 // - control() has the second processor for itself. It runs once per millisecond, and it alone touches the pins and the watchdog.
 // - The first processor reads commands from USB and answers each one, so a slow or broken laptop can't hold up the driver's push.
 // - The chip's RTC watchdog resets it when control() stops for 10 ms. A reset releases D23, and the relays go back to the sensor.
+// - A program error restarts only the processors, and the pins would keep their state meanwhile. So the first thing that happens then is that D23 is released.
 #include "core.h"
 
 #include <stdio.h>
@@ -22,6 +23,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "hal/wdt_hal.h"
+#include "soc/gpio_reg.h"
 #include "soc/rtc.h"
 
 #define RELAYS GPIO_NUM_23
@@ -41,6 +43,14 @@ static Command waiting;
 static bool has_waiting;
 static Core shown;
 static int slowest;
+
+// ESP-IDF calls this function first after any program error, and the linker puts ours in front of it (--wrap in platformio.ini).
+// It releases the pin and doesn't only set it low, because control() may still be running on the other processor and would set it high again.
+void __real_esp_panic_handler_increment_entry_count(void);
+void IRAM_ATTR __wrap_esp_panic_handler_increment_entry_count(void) {
+    REG_WRITE(GPIO_ENABLE_W1TC_REG, BIT(RELAYS));
+    __real_esp_panic_handler_increment_entry_count();
+}
 
 static int millivolts(adc_channel_t channel) {
     int raw, mv;
@@ -121,7 +131,9 @@ void app_main(void) {
     gpio_set_level(RELAYS, 0);
     gpio_set_direction(RELAYS, GPIO_MODE_OUTPUT);
     ESP_ERROR_CHECK(uart_driver_install(UART_NUM_0, 1024, 1024, 0, NULL, 0));
-    ESP_ERROR_CHECK(uart_set_baudrate(UART_NUM_0, 115200));
+    uart_config_t line_settings = {.baud_rate = 115200, .data_bits = UART_DATA_8_BITS, .parity = UART_PARITY_DISABLE, .stop_bits = UART_STOP_BITS_1, .flow_ctrl = UART_HW_FLOWCTRL_DISABLE, .source_clk = UART_SCLK_DEFAULT};
+    ESP_ERROR_CHECK(uart_param_config(UART_NUM_0, &line_settings));
+    ESP_ERROR_CHECK(uart_set_pin(UART_NUM_0, GPIO_NUM_1, GPIO_NUM_3, UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE));   // without the console, nothing else connects the pins
 
     adc_oneshot_unit_init_cfg_t unit = {.unit_id = ADC_UNIT_1};
     ESP_ERROR_CHECK(adc_oneshot_new_unit(&unit, &adc));
