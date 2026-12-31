@@ -39,7 +39,7 @@ def unit(name, *command):
 
 def busy(s):
     """Why it must not be restarted now, or ""."""
-    if s is None or s.get("error"):
+    if s is None or s.get("error") or s["source"]["test"]:   # it doesn't run, or it plays a recorded drive
         return ""
     if s.get("speed"):
         return f"the car moves, at {s['speed'] * 2.237:.0f} mph"

@@ -7,6 +7,7 @@ import bench
 import logs
 import wheel
 from recorder import Events
+from start import busy, problems
 
 
 def test_the_recorder_knows_which_device_went_away():
@@ -58,6 +59,21 @@ def test_messages_are_decoded_as_drive_py_does():
     d.t, d.columns, d.messages = np.array([0.0, 10.0]), {"speed": np.array([0.0, 0.0])}, {"024": [(i / 100, "0200000000000000") for i in range(1000)]}
     t, rate = d.yaw()
     assert len(t) == 1000 and abs(rate).max() == 0
+
+
+def test_it_is_not_restarted_while_the_car_moves_or_it_steers():
+    state = {"error": "", "source": {"test": ""}, "speed": 0.0, "mode": "pass"}
+    assert busy(None) == busy(state) == busy(state | {"speed": None}) == ""
+    assert busy(state | {"speed": 5.0}) == "the car moves, at 11 mph"
+    assert "angle" in busy(state | {"mode": "angle"})
+    assert busy(state | {"speed": 5.0, "source": {"test": "drive_x"}}) == ""
+
+
+def test_problems_are_named():
+    state = {"error": "", "missing": [], "warning": False, "esp": "off", "picture": {"rate": 20.0}}
+    assert problems(state, ["camera", "car", "esp"]) == []
+    assert problems(None, []) == ["drive.py does not answer"]
+    assert len(problems(state | {"missing": ["025"], "warning": True, "picture": {}, "esp": "fault"}, ["camera"])) == 4
 
 
 if __name__ == "__main__":
