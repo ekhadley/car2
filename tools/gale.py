@@ -37,7 +37,7 @@ def git(*words):
 
 
 def bring_code():
-    changed = git("status", "--porcelain")
+    changed = "\n".join(line for line in git("status", "--porcelain").splitlines() if not line.startswith("?? scratch/"))   # nothing in the car uses a new experiment
     if changed:
         sys.exit(f"commit first, so that it is known what runs in the car:\n{changed}")
     head = git("rev-parse", "HEAD")
