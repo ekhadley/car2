@@ -94,6 +94,13 @@ def test_the_wheel_learns_what_a_heavier_wheel_needs():
     assert again.learned.values() == controller.learned.values()
 
 
+def test_shaking_makes_it_push_less_against_friction():
+    learned = wheel.Learned([0.0] * 6, 0.2, 0.0)
+    for _ in range(300):
+        learned.update(1.0, 2.0, 0.5, 2 * wheel.SHAKING, 14.0, bench.DT)
+    assert learned.friction < 0.05
+
+
 def test_the_place_in_the_lane_is_learned_from_the_driver():
     place = steer.Place(0.3)
     seen = {"state": "both", "offset": 0.1, "curvature": 0.0}
