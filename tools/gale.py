@@ -37,15 +37,19 @@ def git(*words):
     return subprocess.run(["git", *words], cwd=PROJECT, capture_output=True, text=True, check=True).stdout.strip()
 
 
+def without_recordings(changes):
+    """What git status says, without the camera's aim that drive.py writes next to each recording."""
+    return "\n".join(line for line in changes.splitlines() if not re.fullmatch(r"\?\? data/drive_[\d_-]+\.aim\.json", line))
+
+
 def changes_there():
-    """What git sees as changed on Gale, without the camera's aim that drive.py writes next to each recording."""
     code, text = gale("git status --porcelain")
     assert code == 0, text
-    return "\n".join(line for line in text.splitlines() if not re.fullmatch(r"\?\? data/drive_[\d_-]+\.aim\.json", line))
+    return without_recordings(text)
 
 
 def bring_code():
-    changed = "\n".join(line for line in git("status", "--porcelain").splitlines() if not line.startswith("?? scratch/"))   # nothing in the car uses a new experiment
+    changed = "\n".join(line for line in without_recordings(git("status", "--porcelain")).splitlines() if not line.startswith("?? scratch/"))   # nothing in the car uses a new experiment
     if changed:
         sys.exit(f"commit first, so that it is known what runs in the car:\n{changed}")
     head = git("rev-parse", "HEAD")
