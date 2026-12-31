@@ -105,6 +105,7 @@ const css = name => getComputedStyle(document.documentElement).getPropertyValue(
 const COLOR = Object.fromEntries(["line", "dim", "good", "wait", "driver", "bad", "wanted", "actual", "ours", "hands"].map(n => [n, css("--" + n)]))
 const STATES = { off: ["Off", "dim"], switching: ["Switching on", "wait"], pass: ["Pass-through", "actual"], steering: ["Steering", "good"], driver: ["You steer", "driver"], waiting: ["Waiting", "wait"] }
 const SECONDS = 30
+const OVERLAY = 0.35   // how strongly the lane, lines and path are drawn over the picture, 0 to 1. The gauge and the warnings stay solid
 let now = {}, model = "", history = [], source = null, dragging = false, wantedPlace = null
 
 const post = (path, body) => fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
@@ -222,6 +223,7 @@ function drawLane() {
     g.translate((w - 1280 * scale) / 2, (h - 720 * scale) / 2)
     g.scale(scale, scale)
     g.save()
+    g.globalAlpha = OVERLAY
     g.translate(...now.shift)
     const points = side => seen[side].map((x, i) => [x, now.rows[i]]).filter(p => p[0] >= 0), left = points("left"), right = points("right")
     if (seen.path && seen.steer !== null) {   // where openpilot's model would drive
@@ -251,11 +253,13 @@ function drawLane() {
         seen.raw[side].forEach((x, i) => { if (x >= 0) { g.beginPath(); g.arc(x, now.rows[i], 6, 0, 7); g.fill() } })
         if (!problem) continue
         const text = `${side} ${problem}`, width = g.measureText(text).width + 24, x = side === "left" ? 30 : 1250 - width
+        g.globalAlpha = 1
         g.fillStyle = "rgba(10,12,16,.8)"
         g.beginPath(); g.roundRect(x, 340, width, 40, 8); g.fill()
         g.fillStyle = COLOR.wait
         g.textAlign = "left"
         g.fillText(text, x + 12, 361)
+        g.globalAlpha = OVERLAY
     }
     g.textBaseline = "alphabetic"
     if (seen.aim) {   // the path that the wanted angle would take

@@ -78,7 +78,7 @@ li { margin: 9px 0; }
 <p class="dim" style="margin-top: 36px">Wiring, measurements and how to run it: <code>notes/power_steering_computer.md</code>. Lane detection: <code>README.md</code>.</p>
 </main>
 <script>
-const UPDATED = "2026-12-29"
+const UPDATED = "2026-12-31"
 
 const WIDTH = 322
 const ROWS = [ // y, title
@@ -111,7 +111,7 @@ const BOXES = [
     [60, 850, 150, "car", "Torque sensor", ["feels the driver's hands", "red and green wires"], 0,
         "Toyota's own. It has two signals that rest at 2.5 V and move in opposite directions, about 0.12 V per Nm. Each goes through resistors (3.3k and 6.8k) that scale it down for the ESP."],
     [446, 850, 150, "car", "ESP32, esp_main.py", ["driver's push + our push", "ours is at most 2 Nm"], 2,
-        "Reads the sensor, adds our push, and creates both signals for the steering computer on D25 and D26. The driver's push arrives 1.5 to 3 ms late, and the steering feels normal. It is meant to switch the relays off if the sensor's signals stop making sense, which has not been tested."],
+        "Reads the sensor, adds our push, and creates both signals for the steering computer on D25 and D26. The driver's push arrives 1.5 to 3 ms late, and the steering feels normal, also in an 8-mile drive without our push. It is meant to switch the relays off if the sensor's signals stop making sense, which has not been tested."],
     [832, 850, 150, "car", "Steering computer", ["believes the sum is the driver", "black and white wires"], 3,
         "Toyota's own, unchanged. It checks that the two signals add up to 4.85 to 5.35 V. When they don't, it turns the power assist off, and the car has to be off for a while before it comes back."],
     [1218, 850, 150, "car", "Motor and wheel", ["Toyota's own, unchanged"], 4,
@@ -143,14 +143,13 @@ const DOUBTS = [ // in the order of their numbers
     ["Delay.", "How fast lane detection runs on Gale, and how late the wheel reacts in total. Neither has been measured."],
     ["ESP reliability.", "Its USB power dropped several times on 2026-12-28. Every 20 to 90 seconds one of its answers goes missing, and the cause is not known. The programs carry on when that happens."],
     ["How long a fault lasts.", "4 minutes with the car off was too short, and 10 to 16 minutes was enough."],
-    ["Moving.", "The steering computer may help more or less at speed, and rolling tires resist less than parked ones. So the push that a real correction needs is unknown."],
+    ["Moving.", "The steering computer helps much less at speed, and less again while the wheel is turning, and rolling tires resist less than parked ones. So the push that a real correction needs is unknown."],
     ["Relay contacts.", "The driver's steering always runs through them. They are made for large currents and may become unreliable with ours, which is about 2.5 mA. They stay in for road use, and their resistance is measured over time."],
     ["Push limit.", "The 2 Nm is a guess for the parked tests, and will probably change after driving tests. Only the ESP's program enforces it, and a wrong program could fake 5 to 6 Nm. A limit in hardware would prevent that, but makes it harder to change."],
     ["Handing over.", "How the push should give way to the driver, and what the brake should do. A push that fades and comes back allows small corrections, but makes it less clear who is steering."],
 ]
 const NEXT = [
     "Find out why answers from the ESP go missing.",
-    "Drive in pass-through, without any added push.",
     "Failures not tried yet: a sensor wire opens, and the ESP stops while the driver is turning the wheel.",
     "The live version of lane detection on Gale, with its speed and delay measured.",
     "hold_angle.py follows a moving target, and gets connected to the live version through the on and off logic.",

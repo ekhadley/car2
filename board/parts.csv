@@ -1,0 +1,28 @@
+qty,for,part number,what,about USD each,link
+1,U1,ESP32-S3-DevKitC-1-N32R16V (Adafruit 5364),"ESP32 board with a built-in antenna. Its memory uses IO33-IO37, which the board leaves free",19.95,https://www.adafruit.com/product/5364
+2,"K1, spare",G6K-2P-Y DC4.5,relay,4.76,https://www.digikey.com/en/products/detail/omron-electronics-inc-emc-div/G6K-2P-Y-DC4-5/307651
+1,U2,MCP4822-E/P,DAC,4.84,https://www.digikey.com/en/products/detail/microchip-technology/MCP4822-E-P/951465
+1,U3,SN74AHCT125N,3.3 V to 5 V,1.0,https://www.digikey.com/en/products/detail/texas-instruments/SN74AHCT125N/375798
+2,"U4, spare",SN65HVD230DR,"CAN chip, as cut tape",2.75,https://www.digikey.com/en/products/detail/texas-instruments/SN65HVD230DR/404367
+3,"Q1, spares",2N3904BU,transistor,0.28,https://www.digikey.com/en/products/detail/onsemi/2N3904BU/1413
+2,"D1, spare",1N5245B,15 V zener diode,0.13,https://www.digikey.com/en/products/detail/onsemi/1N5245B/977604
+10,"R4, R5",MFR-25FBF52-22R,22 ohm,0.1,https://www.digikey.com/en/products/detail/yageo/MFR-25FBF52-22R/9138099
+10,"R1, R6, loads for the bench test",MFR-25FBF52-1K,1k,0.1,https://www.digikey.com/en/products/detail/yageo/MFR-25FBF52-1K/13011
+10,"R2, R3",MFR-25FBF52-10K,10k,0.1,https://www.digikey.com/en/products/detail/yageo/MFR-25FBF52-10K/13219
+10,R10-R13,MFR-25FBF52-15K,15k,0.1,https://www.digikey.com/en/products/detail/yageo/MFR-25FBF52-15K/13252
+10,R20-R23,MFR-25FBF52-22K,22k,0.1,https://www.digikey.com/en/products/detail/yageo/MFR-25FBF52-22K/9138098
+5,"C10-C13, spare",C322C103K5R5TA,"10 nF, legs 5.08 mm apart",0.5,https://www.digikey.com/en/products/detail/kemet/C322C103K5R5TA/818102
+5,"C1, C2, C4, spares",C322C104K5R5TA,"100 nF, legs 5.08 mm apart",1.49,https://www.digikey.com/en/products/detail/kemet/C322C104K5R5TA/818105
+2,"C3, spare",ECA-1HM470,"47 uF 50 V, 6.3 mm wide, legs 2.5 mm apart",0.31,https://www.digikey.com/en/products/detail/panasonic-industry/ECA-1HM470/245040
+1,JP1,61300211121,2-pin header,0.13,https://www.digikey.com/en/products/detail/w%C3%BCrth-elektronik/61300211121/4846823
+1,JP1,QPC02SXGN-RC,jumper cap,0.1,https://www.digikey.com/en/products/detail/sullins-connector-solutions/QPC02SXGN-RC/2618262
+2,"J1, bypass plug",182-009-113R531,DE-9 male for a board. The second one becomes the bypass plug,2.41,https://www.digikey.com/en/products/detail/norcomp-inc/182-009-113R531/858345
+1,sensor cable,171-009-203L001,DE-9 female with solder cups,0.93,https://www.digikey.com/en/products/detail/norcomp-inc/171-009-203L001/858108
+1,sensor cable,979-009-020R121,"its hood, with screws",3.0,https://www.digikey.com/en/products/detail/norcomp-inc/979-009-020R121/858516
+1,J2,1844210,CAN socket,1.17,https://www.digikey.com/en/products/detail/phoenix-contact/1844210/349195
+1,CAN cable,1840366,CAN plug with screw terminals,1.5,https://www.digikey.com/en/products/detail/phoenix-contact/1840366/349178
+0,U5,TMR4-2411WI,"12 V to 5 V, isolated. Later",20.0,
+0,J3,1757242 and 1757019,12 V socket and plug. Later,2.0,
+0,D2,P6KE33A,against voltage spikes. Later,0.6,
+0,C5,10 uF 50 V,electrolytic. Later,0.3,
+0,D3,1N5817,diode. Later,0.4,

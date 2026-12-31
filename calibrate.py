@@ -1,7 +1,8 @@
-"""Find where the camera points, from a recorded drive: python calibrate.py data/DRIVE.mkv [--start SECONDS] [--end SECONDS] [--old]
+"""Find where the camera points, from a recorded drive: python calibrate.py data/DRIVE.mkv [--start SECONDS] [--end SECONDS] [--near RIGHT DOWN] [--old]
 
 Needed after the camera was mounted or bumped. One pixel sideways changes the wanted wheel angle by about 0.2 degrees, and drive.py would keep the car off to one side by about 4 cm.
 Use a few minutes of straight road with two clear lines, driven normally in the middle of the lane, without lane changes.
+The search starts from the first drive's aim and finds nothing when the camera points about 100 pixels away from it. Then give it a rough shift with --near: where the road's far end is in the picture, minus column 710 and row 391.
 
 It looks at pictures spread over that time and measures
     shift    how much further right and down than in the first drive the two lines meet, in pixels
@@ -28,6 +29,7 @@ if __name__ == "__main__":
     ap.add_argument("video", type=Path)
     ap.add_argument("--start", type=float, default=0)
     ap.add_argument("--end", type=float)
+    ap.add_argument("--near", type=float, nargs=2, default=(0, 0), metavar=("RIGHT", "DOWN"), help="rough shift to start from, in pixels")
     ap.add_argument("--old", action="store_true", help="the camera was moved since this drive, so leave camera_aim.json alone")
     args = ap.parse_args()
     video = cv2.VideoCapture(str(args.video))
@@ -40,7 +42,7 @@ if __name__ == "__main__":
         frames.append(frame)
     detect = lanes.load_for_laptop()
     rows = np.array([lanes.VIEW[1] + a * lanes.VIEW[3] for a in lanes.ROW_ANCHORS])
-    shift = np.zeros(2)
+    shift = np.array(args.near)
     for _ in range(ROUNDS):
         found = []
         for frame in frames:

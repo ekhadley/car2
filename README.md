@@ -2,10 +2,10 @@
 
 A webcam finds the lane, and the car's own power steering motor turns the wheel by a few degrees to stay in it. The car is a 2015 RAV4 LE (FWD, built in Japan) and the target is mostly straight roads. The goal is hands-off lane keeping: the driver watches the road, keeps their hands off the wheel, and takes over when needed. The older version, for another car, is `ekhadley/car` on GitHub: yellow color threshold plus PID.
 
-Status on 2026-12-29: **everything is connected in one program, `drive.py`, which has only run against a pretend car.**
+Status on 2026-12-31: **everything is connected in one program, `drive.py`, which has only run against a pretend car.**
 
 - **Seeing the lane** works on recorded video, and live on Gale at about 18 pictures per second.
-- **Steering** worked in the parked car with the earlier programs (`hold.py`, `hold_angle.py` and a MicroPython program on the ESP). `drive.py` and the ESP's new program in C replace them, and have not been in the car yet. See `notes/power_steering_computer.md`. The car has never moved with the ESP in charge.
+- **Steering** worked in the parked car with the earlier programs (`hold.py`, `hold_angle.py` and a MicroPython program on the ESP). `drive.py` and the ESP's new program in C replace them, and have not been in the car yet. See `notes/power_steering_computer.md`. The car was driven in pass-through on 2026-12-31 with the MicroPython program, without a fault. It has never moved with an added push.
 
 [`notes/steering_system.html`](notes/steering_system.html) shows how the parts of the planned system fit together, how far each one is, and what is still open. It is a living document: update it once something is solid, not during testing.
 
@@ -19,8 +19,8 @@ On Gale, in `~/wgmn/car`: `.venv/bin/python drive.py`, then open http://localhos
 - **When openpilot's model is unsure of both lines**, it keeps steering, beeps after 1 second, and gives up after 4.
 - **When our network's lines are bad**, the page shows the points that the network gave in red, says what is wrong (missing, ragged, jumped, or not fitting the other line), and draws the line that it assumes dashed. While steering, it beeps after 1 second without both lines. When it loses the lane, the push fades over 0.7 seconds instead of ending at once, so that the wheel doesn't spring back in a curve. That also means it steers without seeing the lane for up to 1.7 seconds.
 - **In pass-through it still shows the angle that it would steer to**, next to the real one. That compares it with the driver without letting it steer.
-- **At the desk:** `python drive.py --test drive_2026-12-25_09-47-08 --at 440` plays a recorded drive, with a pretend car and ESP. "Source" on the page switches between the recorded drives and the real camera and car, and the bar under the picture pauses and moves the recording. The menu lists the drives in `data/` that have a `DRIVE.aim.json`, which `drive.py` writes with each recording. For any other drive, `calibrate.py --old` writes it. It plays only the parts listed in `data/DRIVE.parts.json`, if there is one.
-- **After the camera was moved:** record a few minutes of straight road, then `python calibrate.py data/DRIVE.mkv --start S --end S`. In the drive of 2026-12-25 the camera pointed 14 pixels to the side, and the wanted angle was wrong by 2 to 3 degrees until that was corrected.
+- **At the desk:** `python drive.py --test drive_2026-12-25_09-47-08 --at 440` plays a recorded drive, with a pretend car and ESP. "Source" on the page switches between the recorded drives and the real camera and car, and the bar under the picture pauses and moves the recording. The menu lists the drives in `data/` that have a `DRIVE.aim.json`, which `drive.py` writes with each recording. For any other drive, `calibrate.py --old` writes it. It plays only the parts listed in `data/DRIVE.parts.json`, if there is one. The night drive of 2026-12-30, 17:08:30, is joined from the usable stretches of ten recordings, because the camera's USB connection kept dropping. Its car log is cut to match.
+- **After the camera was moved:** record a few minutes of straight road, then `python calibrate.py data/DRIVE.mkv --start S --end S`. When the camera points far from where it did on the first drive, it needs a rough shift too (`--near`, explained in its docstring). In the drive of 2026-12-25 the camera pointed 14 pixels to the side, and the wanted angle was wrong by 2 to 3 degrees until that was corrected.
 - **Afterwards:** copy `data/drive_DATE.*` to Tav and run `python finish.py data/drive_DATE.mkv`. The viewer then shows the drive with the real wheel angle, the pushes and when it was steering.
 
 | File | Job |
@@ -35,6 +35,8 @@ On Gale, in `~/wgmn/car`: `.venv/bin/python drive.py`, then open http://localhos
 | `fake_car.py`, `test_drive.py` | the pretend car, and tests of the whole program with it, including failures |
 
 **Tests, nothing real connected:** `python test_drive.py` (about 25 s, needs the drive of 2026-12-25 and its CAN log in `data/`) and `python firmware/esp/test_core.py`.
+
+**Driving in pass-through without `drive.py`:** `pass_log.py` does it with the older ESP program and logs it, and `drive_log.py` logs a drive on stock steering. The commands are under "Drive in pass-through" in `notes/power_steering_computer.md`.
 
 ## Working on recorded drives
 
@@ -99,7 +101,7 @@ The two wrong ones, at 4:32 and 17:26, are where the right edge leads away at a 
 
 ## Hardware
 
-- **Camera:** Logitech "1080P Pro Stream", taped behind the mirror. It needs a rigid mount. Current aim: horizon 54% of the way down the picture, far end of the road 55% across.
+- **Camera:** Logitech "1080P Pro Stream", taped behind the mirror. It needs a rigid mount. Current aim, measured on 2026-12-30: far end of the road 57% of the way down the picture and 47% across.
 - **Steering:** an ESP32 between the torque sensor and the power steering computer. Wiring and use are in `notes/power_steering_computer.md`.
 - **CAN adapter:** an MKS CANable V2.0 Pro, with patched firmware because the seller's ignores listen-only mode. It goes on the OBD port with its termination off, in listen-only mode while driving. Wiring and firmware are in `notes/power_steering_computer.md`. On Gale, `python canlog.py` in `~/lanecam` records, and `python probe_lka.py` is the parked test of the power steering computer, which sends to the car. Both need `can_adapter.py` next to them. Steering angle, driver torque, pedals, gear and blinkers were read from the parked car on 2026-12-24.
 
@@ -107,8 +109,8 @@ The two wrong ones, at 4:32 and 17:26, are where the right edge leads away at a 
 
 The steering hardware has its own list, in `notes/power_steering_computer.md`. On the software side:
 
-1. **Try `drive.py` and the ESP's new program in the car.** Parked first, as with the earlier programs.
-2. **Record a drive with the new camera mount**, in pass-through if that works, and calibrate the camera.
+1. **Try `drive.py` and the ESP's new program in the car.** Parked first, as with the earlier programs. The new program has a crash bug to fix before that, see "The new programs" in the notes.
+2. **Record a drive with the new camera mount**, in daylight. The camera is calibrated from the night drive of 2026-12-30, and its USB connection kept dropping there.
 3. **Compare the wanted angle with the driver's** on that drive, then tune: look-ahead time, limits, and whether it weaves.
 4. **How handing over and braking should work:** try both choices on the road.
 5. **Lane detection:** rain and wipers, one-line mode, the slow start. Label some of the new footage as a fresh test.

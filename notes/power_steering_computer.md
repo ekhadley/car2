@@ -345,8 +345,19 @@ The wire colors are from the seller's pin map for this pigtail, and they are not
 - With the relays off, the computer sees 0.597 Nm per 100 mV of difference at the ESP's pins, plus 0.11 Nm. `esp_main.py` uses this so that both paths look the same: 0.00 Nm with hands off.
 - When the added push stops, the assist follows within about 20 ms.
 - **An answer from the ESP goes missing every 20 to 90 seconds.** Why is not known. The ESP does not restart. `hold.py` logs it and carries on, and it stops after 3 in a row. Both ends ignore garbled commands.
-- **Not tested:** a sensor wire that opens, a failure while the driver is turning the wheel, and anything while moving. Each failure was tried only once or twice.
+- **Not tested:** a sensor wire that opens, a failure while the driver is turning the wheel, and an added push while moving. Each failure was tried only once or twice.
 - `fail_idle.py` and `fail_midpush.py` repeat the failure tests. The data is in `data/*_2026-12-29_18-*` and `19-*`.
+
+**Drive in pass-through, without a push:** `pass_log.py` switches to pass-through by itself, once the sensor has had power for 15 seconds and the wheel has been left alone for one. Two rising tones from Gale mean on, three low ones mean that it ended. To end it by hand, unplug the ESP. Everything can be started before anything is plugged in, needs no network, and reconnects by itself. The lid can be closed. On Gale:
+
+```sh
+systemd-run --user --unit stay-awake systemd-inhibit --what=sleep:idle:handle-lid-switch sleep infinity
+systemd-run --user --unit pass-log -p Restart=always -p RestartSec=3 -p StartLimitIntervalSec=0 --working-directory=$HOME/wgmn/car /usr/bin/python -u pass_log.py
+systemd-run --user --unit can-log -p Restart=always -p RestartSec=3 -p StartLimitIntervalSec=0 --working-directory=$HOME/wgmn/car /usr/bin/python -u -c 'import drive_log as d; d.forever("bus", d.log_bus, d.FOLDER / f"can_{d.DATE}_drivelog.log")'
+systemd-run --user --unit lane-cam -p Restart=always -p RestartSec=3 -p StartLimitIntervalSec=0 $HOME/lanecam/record.sh
+```
+
+Gale has two USB ports, so it is the ESP and either the CAN adapter or the camera. Afterwards: `systemctl --user stop pass-log can-log lane-cam stay-awake`, and copy the files of that day from `~/lanecam`. To record a drive on stock steering instead, run `drive_log.py` alone. `pass_log.py` and `drive_log.py` both use the ESP, so never run both.
 
 ### Before the relays, 2026-12-28
 
@@ -418,7 +429,7 @@ This covers a 5 V supply and the ESP's `VIN`, which differed little. The ESP ran
 
 **A crash resets the ESP within 50 ms.** The chip's RTC watchdog, set through its registers to 50 ms, reset it 46 to 48 ms after the last sign of life in 8 of 8 tries: a program error, an endless loop, and a loop with interrupts off. It did not go off during 6 seconds of normal running. The reset lets go of `D23`, so no separate toggle circuit is needed. `firmware/watchdog_test.py` repeats this. `esp_main.py` uses it.
 
-**The box:** a printed case for the ESP and two AITRIP 3V relay boards (Amazon B08W3XDNGK, high-level trigger, coil `JQC3F-03VDC-C`), which replace the HCW-253 boards measured above. The base is printed, the lid and the clamp bars are not. It is 87 x 112 x 36 mm, has a clamp for the five wires (ground, black, red, white, green) and one that holds the USB cable next to its plug, and its lid is taped on. The ESP lies with its pins up. A test print fit the ESP, the plug and the wires. It works in the car. There is no mount for the resistors, the transistor or other loose parts. The files are in `~/wgmn/printer/prints/steering-box/`.
+**The box:** a printed case for the ESP and two AITRIP 3V relay boards (Amazon B08W3XDNGK, high-level trigger, coil `JQC3F-03VDC-C`), which replace the HCW-253 boards measured above. All parts are printed; the lid has not been tried on it yet. It is 87 x 112 x 36 mm, has a clamp for the five wires (ground, black, red, white, green) and one that holds the USB cable next to its plug, and its lid is taped on. The ESP lies with its pins up. A test print fit the ESP, the plug and the wires. It works in the car. There is no mount for the resistors, the transistor or other loose parts. The files are in `~/wgmn/printer/prints/steering-box/`.
 
 ### Relay contact resistance
 
@@ -448,7 +459,7 @@ Toyota's [light kit instructions](https://www.toyotapartsdeal.com/resources/inst
 
 ### The new programs, not yet in the car
 
-Written on 2026-12-29 after the parked tests, to replace `hold.py`, `passthrough.py`, `push.py`, `hold_angle.py` and `esp_main.py`. **They were tested only on a computer**, with a pretend car (`fake_car.py`) that runs the ESP's real decision code. No real ESP has run the C program yet: its pins, timing and watchdog are untested. The earlier programs are unchanged, and Gale still has them in `~/lanecam`.
+Written on 2026-12-29 after the parked tests, to replace `hold.py`, `passthrough.py`, `push.py`, `hold_angle.py` and `esp_main.py`. **They were tested only on a computer**, with a pretend car (`fake_car.py`) that runs the ESP's real decision code. **It has a crash bug that should be fixed before it goes in the car** (found by an agent in Espressif's source, not tested): after a program error, only the processors restart, so the relays probably stay on (~85%) and the last push goes on until the program runs again. Switching `D23` off first thing in the panic handler should fix it. See `board/README.md`. No real ESP has run the C program yet: its pins, timing and watchdog are untested. The earlier programs are unchanged, and Gale still has them in `~/lanecam`.
 
 - **Install the ESP's program**, relays off: `cd ~/wgmn/car/firmware/esp && uvx --offline --python 3.13 platformio run -t upload`. Gale has everything for this without internet.
 - **Go back to MicroPython:** `uvx --offline --python 3.13 esptool --port /dev/ttyUSB0 erase-flash`, the same with `write-flash 0x1000 ~/lanecam/esp/esp32_micropython_v1.29.0.bin`, then `uvx --offline --python 3.13 mpremote connect /dev/ttyUSB0 cp ~/lanecam/esp/esp_main.py :main.py`.
@@ -480,13 +491,51 @@ It is C and not Rust because the voltages in this file were measured with Espres
 
 Moving it takes another 0.018 Nm per degree per second. So 2 Nm should hold about 13 degrees at 40 to 50 mph. In a calculation with this model, the controller of `hold_angle.py` would weave by about 1 m in the lane, because it takes seconds to overcome the friction. The one in `wheel.py` stays within about 0.2 m. The real car will differ.
 
+### Two highway drives, 2026-12-30
+
+About an hour each way on the same two-lane road, north and then south, up to 64 mph. The relays were at rest, the ESP only watched, and Ethan steered (`drive_log.py`, `data/*_2026-12-30_11-33-31_drivelog.*` and `data/*_2026-12-30_14-33-18_drivelog.*`). All of this is measured from the logs unless it says otherwise.
+
+| Speed | To hold the wheel off center, Nm per degree: 12-25, out, back | Steady torque to the left when going straight, Nm: out, back | Assist at 1 Nm and at 1.5 Nm, raw units, out |
+|---|---|---|---|
+| Parked | | about 0 | 766 and 1,645 |
+| 12 to 25 mph | 0.06, 0.05, 0.05 | 0.46, 0.47 | 292 and 615 |
+| 25 to 37 | 0.11, 0.10, 0.11 | 0.51, 0.36 | 283 and 561 |
+| 37 to 50 | 0.12, 0.18, 0.19 | 0.58, 0.52 | 268 and 532 |
+| above 50 | 0.27, 0.25, 0.24 | 0.78, 0.35 | 234 and 483 |
+
+- **No fault and no dropout in either drive.** The ESP's torque reading stayed within about 0.1 Nm of the car's and didn't drift.
+- **The assist is about 30% of the parked one above 50 mph.** The drive of 2026-12-25 agrees within about 12%, except parked, where it had few readings.
+- **Holding an angle at 37 to 50 mph** took about 50% more than the table above and `wheel.py` say.
+- **There is a steady pull to the right that the driver holds against.** It was there on 2026-12-25 too (0.40 Nm at 12 to 25 mph, 0.50 above 50), before the wires were cut, so the box is not the cause. The slope of the road, the car's alignment or a resting hand could each cause it. Above 50 mph it was larger on the way out on every stretch. Wind had the right direction for that, but the nearest airports recorded only 0 to 6 mph, which should explain half of the difference at most (calculated with a guessed side force). `wheel.py` can only make up for the pull with its slowly growing part, which stops at 1.0 Nm.
+- **Straight ahead is not a fixed angle.** On the same straight stretches the wheel read -0.4 and -0.6 degrees on the way out, and -1.6 and -1.5 on the way back. `car.py` uses a fixed -2.4 (`STRAIGHT`, from the drive of 2026-12-25). Being 2 degrees off would put the car about 0.4 m to the right with the lane follower of `steer.py` (calculated). It has not been worked out for openpilot's model.
+- **Torque in curves:** the bends at about 60 mph, 17 to 24 degrees of turn each, took 1.3 to 1.9 Nm from the driver. Above 37 mph it was under 2 Nm 99.8% of the time. A push doesn't have the force of the hands, so it would need more.
+
+None of this has been turned into code changes. Ethan's view is that the end-to-end tests come first, since much will change with them. Calibrating at every start might be useful (Ethan), but which calibrations are needed is not decided.
+
+### First drive in pass-through, 2026-12-31
+
+18 minutes in pass-through, 13 of them moving, 8.4 miles, up to 66 mph, with the MicroPython program and no added push (`pass_log.py`, `data/*_2026-12-31_07-4*`). Measured from the logs unless it says otherwise.
+
+- **No steering fault, and pass-through never dropped out.** Neither USB connection was lost before the cables were unplugged at the end, in Park.
+- **The steering computer saw the driver's torque** within about 0.1 Nm (5 to 95%: -0.11 to +0.04).
+- **Up to 1.5 Nm, the assist was the same as in the stock drives of 2026-12-30**, within about 7%, when only moments with the wheel equally still or equally moving are compared. Above 50 mph, wheel still, to the left: 236 against 237 and 241 at 1 Nm, and 473 against 483 and 482 at 1.5 Nm (only 1 s of readings today).
+- **The 5 Nm limit lowers the most assist by about 20%.** It peaked at about 9,700 today and 11,800 to 12,000 in the stock drives, always at under 3 mph. In stock steering the computer's reading stops at 7.00 Nm. Apart from the deliberate cranking, the hands were over 4.5 Nm for about 3 s, with up to 8.5 Nm at 5 mph.
+- **The motor helps little against fast, large movements.** In the 4 Hz shaking it gave about 50 to 55 units per Nm, at 3 to 4 Nm. Slow steering at that speed gets about 230 at 1 Nm, and more per Nm at higher torque. In all three drives a wheel that was turning at over 5 degrees per second in the direction of the torque got less than a still one at the same torque: 129 to 187 against 203 to 241 at 1 Nm above 50 mph. The computer probably damps the wheel's speed (~80%, an agent's reading). For small movements in normal driving, the assist per Nm hardly drops up to 3 Hz.
+- **Straight ahead on the highway** was a wheel angle of about 0.8 degrees with a torque of about 0.5 Nm to the left (medians above 50 mph, `car.py`'s zero, not limited to straight road). That is between the two drives of 2026-12-30.
+- **Shaking the wheel fast, at 56 and 53 mph:** about 4 times a second, up to 20 degrees to each side and about 9 Nm. The computer saw at most -4.5 and +5.1 Nm, the limit of the ESP's outputs, and reported no fault. Ethan did this on purpose. Before that, at a stop at 07:50:16, he cranked the wheel by about 160 degrees to each side, with up to about 11 Nm. He noticed nothing unusual, and no warning light came on.
+- **Garbled answers:** in 6 of about 52,000, the first letter was replaced by 64 bytes of `ff` and the rest was intact. 64 bytes is the size of one USB packet, so the fault is probably in the USB chip or its driver, not in the ESP's program (~80%). It may be the same thing as the answers that went missing on 2026-12-29.
+- **Ignition off during pass-through, partly covered:** it was turned off in Park at 08:02:12. The sensor still had power 3 seconds later, when the ESP was unplugged in pass-through. No warning light (Ethan). The next start has not been checked for a fault, and neither has staying in pass-through until the sensor loses its power.
+- **Not covered:** the ESP dying while the wheel is being turned, and any added push while moving.
+
 ### Next steps
 
 In no fixed order. What the road and empty lot tests show will change this list.
 
+- Fix the crash bug in the C program and prove it at the desk.
+- Measure how far the wheel moves for a small, steady push at a steady speed, in an empty lot. `wheel.py` doesn't account for the weaker help while the wheel is turning.
 - Repeat the parked tests with the new programs: pass-through, a push, an angle, taking over, crash, hang, and a pulled cable.
 - See whether answers still go missing on the ESP's USB line. The dashboard counts them.
-- Drive in pass-through, and look at how the ESP, its USB power and the assist behave.
+- Turn the ignition off during pass-through, leave the ESP plugged in for a minute, and look for a fault at the next start.
 - Failures not tried yet: a sensor wire opens, and the ESP dies while the driver is turning the wheel.
 - Try ways of handing over between the driver and the program (see "Open design questions").
 - Measure the delay from a push to the motor current.
@@ -506,6 +555,8 @@ The first table is for the earlier programs, and the second for `drive.py`. All 
 | Driver takes over at 2.5 Nm | `TAKEOVER` in `hold_angle.py` | Claude's guess. Tried once: small jerk, felt fine to Ethan | Lower lets go sooner but may react to bumps. Higher needs more force |
 | Only in Park | `hold_angle.py`, `push.py`, `eps_check.py`, `eps_clear.py`, `eps_record.py` | Claude's choice for the parked tests. `passthrough.py` has no such check | Has to change in `hold_angle.py` before any driving test |
 | Drop the push after 200 ms without a command | `TIMEOUT` in `esp_main.py` | Claude's guess. Commands come about every 30 ms, so it survives about 6 lost ones. Tested with a frozen laptop | A wrong push can last 0.2 s after the laptop freezes. Shorter would react to small hiccups |
+| Pass-through on after 15 s of sensor power and 1 s of a calm wheel | `pass_log.py` | Claude's choice, so that the engine has probably started. The calm limits are those of `passthrough.py` | Without the bus it doesn't know the speed, so it can also switch on while driving |
+| After a dropout, stay on the sensor until the ignition was off | `pass_log.py` | Claude's choice, so that a loose cable doesn't keep switching the relays | One dropout ends the test for that drive |
 | Restart the ESP after 50 ms without a sign of life | `WATCHDOG` in `esp_main.py` | Claude's choice. The slowest loop measured in the car was 3.4 ms | The computer gets a frozen signal for up to 50 ms after a hang. Shorter is possible but leaves less room |
 | Sensor signals must add up to 4.6 to 5.6 V | `SUM_LOW`, `SUM_HIGH` in `esp_main.py` | Claude's choice, a little wider than the computer's own 4.85 to 5.35 V (Toyota's manual). It did not trigger in the recordings of 2026-12-29 | It may accept a sensor that the computer would reject |
 | Middle level, volts per step, Nm per step | `MIDDLE`, `OFFSET`, `MV_PER_STEP`, `NM_PER_STEP` | Measured in the car, 2026-12-28 and 29 | |
@@ -579,12 +630,13 @@ What can go wrong, how sure we are, and what avoiding it would cost.
 
 **The setup in the car**
 
-- **Any break in the sensor's path stops the assist suddenly:** splice, long wires, screw terminals or relay contacts, with or without the ESP. The wheel gets heavy but still steers, which matters most in a slow turn. The assist then stays off until the car has been off for a while (measured: 4 minutes was too short, 10 to 16 was enough). The joints are soldered, superglued and taped. The screw terminals are the part that can shake loose, and a tug on each wire checks them.
+- **Any break in the sensor's path stops the assist suddenly:** splice, long wires, screw terminals or relay contacts, with or without the ESP. The wheel gets heavy but still steers, which matters most in a slow turn. The assist then stays off until the car has been off for a while (measured: 4 minutes was too short, 10 to 16 was enough). The joints are soldered, superglued and taped.
+- **It has happened: bumping the box cut the assist** (Ethan, reported 2026-12-30). With the engine on, he accidentally wiggled the box while mounting the camera. A steering fault light came on and the assist went out. The ESP and everything else was unplugged (Ethan), so the relays were at rest and the break was in the straight path from sensor to computer, not in the ESP or its program. The assist was back on 2026-12-30 at 09:36, and shaking the box cut it again within 20 seconds, with `C1513` (`data/can_2026-12-30_09-36-11_startup.log`). The torque reading jumped from 0 to +7.00 Nm in one message, went back to 0, and did so again 0.32 s later, right before the fault. A lost green/white signal gives +7, as when that joint was pulled on 2026-12-28, and a lost red/black one alone should give -7 (calculated from its direction). An opening and a short to ground look the same. **Tests later that day:** with the car off and the relays switched on, shaking and wiggling broke nothing between `COM` and the computer, and knocks gave breaks of at most 0.13 ms (`wiggle.py`). With the engine on, the relays at rest and the ESP watching green and red, shaking did nothing, but three knocks each gave +7 Nm for one message, and the last one a fault (`data/shake_2026-12-30_11-10-09.csv`). At each knock green and red both swung by up to about 0.8 V at the ESP's pins, in both directions, for about 10 ms. Neither reached 0 before the fault, so a plain break of the green wire is unlikely (~10%). That both move points to something they share, but what is still open: both relays bouncing at once (Ethan's idea, ~40%, an agent's guess), the sensor's power or ground, or parts touching inside the box. **Two hours of driving didn't trigger it** (2026-12-30, up to 64 mph, relays at rest). While moving, neither signal changed by more than 0.25 V within 10 ms at the ESP's pins, which turning the wheel does too. So ordinary road bumps didn't do what a knock on the box does, but a hard knock while driving still could. To find it, with the car off and the ESP unplugged: measure red to black and green to white while wiggling one wire at a time, then each of the four wires to ground.
 - **In normal driving the car runs either straight through the relays or in pass-through** (Ethan, 2026-12-29). Straight through, only the wires and contacts can fail. In pass-through the ESP, its program and its USB power can too. The relays then switch back to the sensor, which went without a fault in every parked test. Pass-through also makes the assist feel slightly stronger, which Ethan prefers.
 - **Untested: the ESP dying while the driver is turning the wheel.** After a crash the computer has no signal for about 6 ms, then bouncing until about 13 ms (measured at the desk on the earlier relay boards). It starts to react after 15 to 28 ms (measured in the car). A hang holds the last push for up to 50 ms before that. So losing the assist in a turn is possible. A parked try costs one run of `fail_idle.py`, and maybe 10 to 16 minutes of waiting if it faults.
 - **USB power:** it dropped several times on 2026-12-28 while cables were moved, and once for no known reason. In pass-through each drop is a switch back to the sensor.
 - **A wrong program on the ESP** could fake 5 to 6 Nm (calculated). A limit in hardware would rule that out, but it needs extra parts and makes the limit harder to change while we still don't know the right one. Not decided.
-- **How it behaves in a moving car is unknown:** how strongly the computer assists at speed, and how much 2 Nm does with rolling tires. An empty lot is the cheapest place to find out.
+- **How much a push does in a moving car is unknown.** The computer assists less at speed, and a push gives only the assist, without the driver's own force. So holding an angle at speed probably takes a bigger push than the driver's torque in the drives (~85%, an agent's guess). See "Two highway drives, 2026-12-30". An empty lot is the cheapest place to start.
 - **Recall 15V144** covers some RAV4s built from August 18 to November 21, 2014, with a bad resistor in this computer that can cut the assist. This car's computer has a different part number (`42151`) from the recalled one (`0R020`), so it probably isn't affected (~85%). Entering the VIN at nhtsa.gov/recalls would settle it.
 
 **Sending on the bus**
