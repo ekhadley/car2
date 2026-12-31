@@ -5,6 +5,7 @@ import sys
 import numpy as np
 
 import bench
+import can_adapter
 import drive
 import logs
 import plug
@@ -174,6 +175,14 @@ def test_the_place_in_the_lane_is_learned_from_the_driver():
     place.update(301.1, seen | {"state": "left"}, 25.0, "driver")
     place.update(301.2, seen, 5.0, "driver")
     assert (place.aim, place.bend) == before   # not with one line, and not when slow
+
+
+def test_damaged_messages_are_left_out():
+    assert can_adapter.parse(b"t0B4700000000001234") is None and can_adapter.parse(b"t0B47000000000012") is None   # a byte too many or too few
+    assert can_adapter.parse(b"t0B4700000000000012") == ("0B4", "00000000000012")
+    assert can_adapter.parse(b"t39470010") is None
+    assert can_adapter.parse(b"72B") is None and can_adapter.parse(b"") is None   # the first one stopped the program at 60 mph on 2026-12-31
+    assert can_adapter.parse(b"T1234567810F") == ("12345678", "0F")
 
 
 def test_a_stuck_exposure_is_corrected():

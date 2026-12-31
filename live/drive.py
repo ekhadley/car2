@@ -78,7 +78,7 @@ SOUNDS = {"steering": (660, 880), "unclear": (550, 550), "stopped": (660, 440), 
 
 class Shared:
     """What the threads tell each other. Each value is replaced as a whole, so that none is ever half written."""
-    picture = (0, 0.0, b"", 0)   # number, when it arrived, jpeg, number of the first picture since the recorded drive was last moved to another place
+    picture = (0, 0.0, b"", 0)   # number, when it arrived (time.monotonic, because Gale's clock can jump when it gets a network), jpeg, number of the first picture since the recorded drive was last moved to another place
     model = "openpilot"       # which one looks at the road, or "ours"
     seen = {}                 # what it found in its last picture
     state = {}                # what the main thread shows on the dashboard
@@ -151,7 +151,7 @@ def pictures(command):
 
 def show(jpeg, cut=0):
     with shared.news:
-        shared.picture = (shared.picture[0] + 1, time.time(), jpeg, cut)
+        shared.picture = (shared.picture[0] + 1, time.monotonic(), jpeg, cut)
         shared.news.notify_all()
 
 
@@ -273,10 +273,10 @@ def look_at_road(shift, log):
         frame = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
         assert frame is not None and frame.shape == (720, 1280, 3), "the camera sent a broken picture"
         found = looker.look(taken, frame, shared.speed)
-        times.append(time.time())
+        times.append(time.monotonic())
         seen = {
-            "number": done, "t": taken, "model": looker.name, "shift": shift, "brightness": round(float(frame[::8, ::8].mean()), 1), "road": round(float(frame[ROAD].mean()), 1), **found,
-            "delay": round(time.time() - taken, 3), "rate": round((len(times) - 1) / (times[-1] - times[0]), 1) if len(times) > 1 else 0,
+            "number": done, "t": time.time() - (time.monotonic() - taken), "taken": taken, "model": looker.name, "shift": shift, "brightness": round(float(frame[::8, ::8].mean()), 1), "road": round(float(frame[ROAD].mean()), 1), **found,
+            "delay": round(time.monotonic() - taken, 3), "rate": round((len(times) - 1) / (times[-1] - times[0]), 1) if len(times) > 1 else 0,
         }
         if log:
             log.write(json.dumps(seen, separators=(",", ":")) + "\n")
@@ -453,11 +453,11 @@ def control(args, parts, name):
                 if "0B4" in car.data:
                     shared.speed = car.speed
             seen = shared.seen
-            age = clock - seen["t"] if seen else 1e9
+            age = now - seen["taken"] if seen else 1e9
             openpilot = bool(seen) and seen["model"] == "openpilot"
             if openpilot and seen["number"] != placed:
                 placed = seen["number"]
-                place.update(seen["t"], seen, shared.speed, "program" if pilot.mode == "lane" and pilot.share == 1 else "driver" if pilot.mode == "pass" and not car.blinker else "")
+                place.update(seen["taken"], seen, shared.speed, "program" if pilot.mode == "lane" and pilot.share == 1 else "driver" if pilot.mode == "pass" and not car.blinker else "")
                 shared.offset = place.aim
             wanted = -seen["steer"] - (place.angle(shared.speed) if openpilot else 0) if seen and seen["steer"] is not None and age < MOST_LANE_AGE else None   # steer.py counts right as positive
 
@@ -542,7 +542,7 @@ def control(args, parts, name):
                     "name": name if args.record else "", "filming": args.film, "parts": parts, "why": pilot.why, "settings": pilot.settings | {"offset": shared.offset}, "most": round(float(steer.most_angle(shared.speed)), 1), "behind": round(behind, 2),
                     "picture": seen, "rows": ROWS.tolist(), "shift": args.shift, "steering": {"horizon": track.HORIZON, "focal": track.FOCAL, "height": track.HEIGHT, "distance": steer.look_ahead(shared.speed), "degrees_per_curvature": float(steer.wheel_angle(1, shared.speed))},
                     "missing": car.missing(now) if adapter else [], "warning": car.warning if "394" in has else None, "cruise": car.cruise if adapter else None,
-                    "longest": round(longest * 1000), "lost": esp.sent - esp.answered - 1 if esp else None, "garbled": esp.garbled if esp else None, "readings_lost": esp.lost if esp else None, "events": list(events),
+                    "longest": round(longest * 1000), "lost": esp.sent - esp.answered - 1 if esp else None, "garbled": esp.garbled if esp else None, "can_garbled": adapter.garbled if adapter else None, "readings_lost": esp.lost if esp else None, "events": list(events),
                 }
     except Exception:
         failed = True

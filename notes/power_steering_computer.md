@@ -612,6 +612,13 @@ From the tests above, with the model in `tools/bench.py`. An agent's analysis, n
 - **Still open from that run:** the sway in the lane is hardly smaller, although the wheel follows better. The slow drift is larger, perhaps because the place in the lane is now learned at the same time (a guess). At 28 to 40 mph the car was 0.3 m left of its learned place: the correction (`bend`) that it had learned at 55 mph was to the left, and changes slowly. At 24 mph it shook a little in 12 s of steering.
 - **Learned at 55 mph:** spring 0.20 to 0.25, close to its limit of 0.25, and friction 0.25, at its limit.
 
+**First drive in the dark, 17:11 to 17:21** (`data/*_2026-12-31_17-09-25*`, `17-17-34*`): 426 s of lane following, 292 s of them above 45 mph, up to 60 mph. No steering fault. Above 45 mph the model was sure of both lines 100% of the time, with a road brightness of 8 to 10.
+
+- **The quick sway in the lane** above 45 mph was 0.072 and 0.100 m in the two parts, against 0.126 on the first run and 0.120 on the way home. The wheel was 0.58 and 0.42 s late. Other stretches of road, so only a hint.
+- **Below 45 mph** the car sat about 0.1 m left of the middle to 0.06 m right of it, and not at its learned place.
+- **One damaged line from the CAN adapter (`72B`) stopped the program at 60 mph,** at 17:17:33. The steering went back to the driver, and `plug.py` had pass-through on again about 2 s later: the first time that the relays switched on in the moving car. Damaged lines are now left out and counted.
+- **Gale's clock jumped forward by 0.4 to 1.2 s** three times that day, when it got the time over the hotspot. The ESP's clock counted 0.02 s meanwhile. At 17:19:17 the picture seemed a second old, and the steering paused for a moment. The age of a picture is now measured with a clock that doesn't jump.
+
 ### How openpilot steers and calibrates itself
 
 Read in its source code on 2026-12-31. The links go to the versions that were read. This is about cars that take a torque request, such as the 2016-18 RAV4. Nothing of it is built here.

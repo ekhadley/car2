@@ -317,7 +317,7 @@ function health() {
         add("Brightness", number(p.brightness, 0) + (p.brightness < 45 ? ", very dark: exposure stuck?" : ""), p.brightness < 45 ? "wait" : "")
     }
     if (now.parts.includes("car")) {
-        add("Car's messages", now.missing.length ? "missing " + now.missing.map(i => "0x" + i).join(", ") : "all there", now.missing.length ? "bad" : "")
+        add("Car's messages", now.missing.length ? "missing " + now.missing.map(i => "0x" + i).join(", ") : `all there, ${now.can_garbled} damaged`, now.missing.length ? "bad" : "")
         add("Steering computer", now.warning ? "reports a fault" : now.warning === null ? "–" : "no fault", now.warning ? "bad" : "")
         add("It feels", `${number(now.seen, 2)} Nm`)
     }

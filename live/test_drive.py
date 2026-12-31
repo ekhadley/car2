@@ -11,7 +11,7 @@ import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
-from fake_car import FakeCar
+from fake_car import FakeCar, write
 
 DRIVE = "drive_2026-12-25_09-47-08"
 VIDEO, CAN, AIM = f"data/{DRIVE}.mkv", "data/can_2026-12-25_09-47-09.log", f"data/{DRIVE}.aim.json"
@@ -127,6 +127,16 @@ def parked_car_goes_silent(run):
     run.car.can_silent = False
     time.sleep(1)
     assert run.state()["mode"] == "pass", "it must not come back by itself"
+
+
+def parked_damaged_car_message(run):
+    run.on("push", push=1.0)
+    run.until(lambda s: s["push"] == 1.0)
+    write(run.car.can_port, b"72B\r")
+    run.until(lambda s: s["can_garbled"] == 1)
+    time.sleep(0.3)
+    state = run.state()
+    assert state["push"] == 1.0 and not state["error"] and not state["missing"], state["error"]
 
 
 def parked_steering_warning(run):

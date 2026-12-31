@@ -1,15 +1,27 @@
 """The CANable adapter with the patched firmware, as a serial port. Used by drive.py, canlog.py and the test tools. It needs only plain Python, so it runs on Gale as is."""
 import glob
 import os
+import re
 import select
 import termios
 import time
 import tty
 
 FIRMWARE = b"b158aa7-dirty"
+MESSAGE = re.compile(rb"(?:t([0-9A-F]{3})|T([0-9A-F]{8}))([0-8])((?:[0-9A-F]{2})*)")   # ID, how many bytes, the bytes
+
+
+def parse(line):
+    """(ID in hex, data in hex), or None when the line was damaged on the way."""
+    found = MESSAGE.fullmatch(line)
+    if not found or len(found[4]) != 2 * int(found[3]):
+        return None
+    return (found[1] or found[2]).decode(), found[4].decode()
 
 
 class Adapter:
+    garbled = 0   # damaged lines so far
+
     def __init__(self, path=None):
         ports = [path] if path else glob.glob("/dev/serial/by-id/*CANable2*")
         assert ports, "adapter not found: check the USB cable"
@@ -41,18 +53,18 @@ class Adapter:
         self.command(b"C")
 
     def read(self, wait):
-        """Messages that arrived, as (ID in hex, data in hex). Empty if none came within `wait` seconds."""
+        """Messages that arrived, as (ID in hex, data in hex). Empty if none came within `wait` seconds. Damaged ones are left out and counted. When too many are, drive.py notices that messages are missing."""
         if not select.select([self.fd], [], [], wait)[0]:
             return []
         chunk = os.read(self.fd, 65536)
         assert chunk, "adapter unplugged"
         *lines, self.rest = (self.rest + chunk).split(b"\r")
-        messages = []
-        for line in lines:
-            assert line[:1] in (b"t", b"T"), f"unexpected line from the adapter: {line}"
-            id_end = 4 if line[:1] == b"t" else 9
-            messages.append((line[1:id_end].decode(), line[id_end + 1:].decode()))
-        return messages
+        found = [parse(line) for line in lines]
+        for line, message in zip(lines, found):
+            if message is None:
+                self.garbled += 1
+                print(time.strftime("%H:%M:%S"), "damaged line from the CAN adapter:", line[:60], flush=True)
+        return [message for message in found if message]
 
     def send(self, msg_id, data):
         os.write(self.fd, f"t{msg_id}{len(data)}{data.hex().upper()}\r".encode())
