@@ -30,6 +30,13 @@ class Car:
         return (steps - 4096 if steps > 2047 else steps) * 1.5 + (tenths - 16 if tenths > 7 else tenths) * 0.1 - STRAIGHT
 
     @property
+    def turning(self):
+        """How fast the steering wheel turns, in degrees per second, positive is left."""
+        d = self.data["025"]
+        rate = (d[4] & 0xF) << 8 | d[5]
+        return rate - 4096 if rate > 2047 else rate
+
+    @property
     def speed(self):
         """Meters per second."""
         return int.from_bytes(self.data["0B4"][5:7], "big") * 0.01 / 3.6

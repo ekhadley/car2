@@ -136,5 +136,5 @@ class Pilot:
         else:
             wanted = lane_angle if self.mode == "lane" else self.settings["angle"]
             most = most_angle(car.speed)
-            self.push = self.wheel.push(None if wanted is None else min(most, max(-most, wanted)), car.angle, car.speed, dt, self.share)
+            self.push = self.wheel.push(None if wanted is None else min(most, max(-most, wanted)), car.angle, car.turning, car.speed, dt, self.share)
         return "on", self.push

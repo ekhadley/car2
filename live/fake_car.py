@@ -61,6 +61,7 @@ class FakeCar:
         self.can_port, self.can_path, self._b = pretend_port()
         self.hands = 0.0            # Nm, positive is left
         self.angle = 0.0            # degrees, positive is left
+        self.turning = 0.0          # degrees per second
         self.replace = {}           # message ID: data to send in place of the recorded one
         self.can_silent = False
         self.esp_dead = False       # neither answers nor drives the outputs
@@ -117,7 +118,8 @@ class FakeCar:
             if msg_id == "025":
                 tenths = round((self.angle + STRAIGHT) * 10)
                 steps = round(tenths / 15)
-                data = ((steps & 0xFFF).to_bytes(2, "big") + data[2:4] + bytes([(tenths - 15 * steps & 0xF) << 4]) + data[5:])
+                rate = round(self.turning) & 0xFFF
+                data = ((steps & 0xFFF).to_bytes(2, "big") + data[2:4] + bytes([(tenths - 15 * steps & 0xF) << 4 | rate >> 8, rate & 0xFF]) + data[6:])
             if msg_id == "260":
                 data = data[:1] + round(self.seen_torque() * 100).to_bytes(2, "big", signed=True) + data[3:]
             if not self.can_silent:
@@ -128,8 +130,8 @@ class FakeCar:
             now = time.monotonic()
             # the wheel
             torque = self.seen_torque() - float(np.interp(speed, wheel.SPEEDS, wheel.HOLD)) * self.angle
-            if abs(torque) > MODEL_FRICTION:
-                self.angle += (torque - MODEL_FRICTION * np.sign(torque)) / MODEL_DAMPING * min(now - before, 0.005)
+            self.turning = (torque - MODEL_FRICTION * float(np.sign(torque))) / MODEL_DAMPING if abs(torque) > MODEL_FRICTION else 0.0
+            self.angle += self.turning * min(now - before, 0.005)
             before = now
             # the ESP
             if not self.esp_dead:

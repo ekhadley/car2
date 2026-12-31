@@ -81,19 +81,19 @@ class SimulatedCar:
             if self.share == 0:
                 if self.steering:
                     self.give_back(now, "gave up")
-                self.steering, self.push, self.angle, self.turned = False, 0.0, real_angle, 0.0
+                self.steering, self.push, self.angle, self.turned, self.turning = False, 0.0, real_angle, 0.0, 0.0
                 self.wheel.release(self.angle)
                 self.right *= 1 - STEP / 0.7
                 continue
             if not self.steering:   # the driver lets go with the push already there, which leaves out how it grows in the car
                 self.steering, self.share, self.push = True, 1.0, float(np.interp(speed, SPEEDS, HOLD)) * self.angle
             most = steer.most_angle(speed)
-            asked = self.wheel.push(float(np.clip(self.wanted, -most, most)), self.angle, speed, STEP, self.share)
+            asked = self.wheel.push(float(np.clip(self.wanted, -most, most)), self.angle, self.turning, speed, STEP, self.share)
             rate = SHRINK if abs(asked) < abs(self.push) or asked * self.push < 0 else GROW
             self.push += float(np.clip(asked - self.push, -rate * STEP, rate * STEP))
             torque = self.push - float(np.interp(speed, SPEEDS, HOLD)) * self.angle
-            if abs(torque) > MODEL_FRICTION:
-                self.angle += (torque - MODEL_FRICTION * np.sign(torque)) / MODEL_DAMPING * STEP
+            self.turning = (torque - MODEL_FRICTION * float(np.sign(torque))) / MODEL_DAMPING if abs(torque) > MODEL_FRICTION else 0.0   # degrees per second
+            self.angle += self.turning * STEP
             curve = -self.angle / float(steer.wheel_angle(1, speed))
             self.turned += (curve - real_curve) * speed * STEP
             self.right += np.sin(self.turned) * speed * STEP

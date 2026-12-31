@@ -44,6 +44,7 @@ import lanes
 import recordings
 import steer
 import track
+import wheel
 from can_adapter import Adapter
 from car import Car
 from esp_link import RESETS, Esp
@@ -338,7 +339,7 @@ def control(args, parts, name):
     pilot = Pilot("pass" if esp and esp.status.mode == "pass" else "off")
     if args.record:
         log = csv.writer(open(DATA / f"drive_{name}.control.csv", "w", buffering=1 << 14))
-        log.writerow("time mode state share wanted target angle speed asked push hands seen assist esp black white red green slowest brake blinker gear lane_age".split())
+        log.writerow("time mode state share wanted target angle turning speed asked push hands seen assist esp black white red green slowest brake blinker gear lane_age".split())
     before, last_state, cruise, uptime = time.monotonic(), pilot.state, None, 0
     next_tick, longest, shown, warned = before, 0.0, 0.0, -1e9
     try:
@@ -376,6 +377,11 @@ def control(args, parts, name):
                         assert request["break"] in ("crash", "hang")
                         esp.send(request.pop("break"))
                         continue
+                    if "wheel" in request:   # try other settings of wheel.py, until this program starts again
+                        for key, value in request.pop("wheel").items():
+                            assert key in ("P", "I", "BRAKE", "FRICTION", "CLOSE") and 0 <= value <= 5, (key, value)
+                            setattr(wheel, key, value)
+                            say(f"wheel.{key} = {value}")
                     if "offset" in request:
                         shared.offset = min(0.9, max(-0.9, float(request.pop("offset"))))
                     pilot.set(**request)
@@ -404,7 +410,7 @@ def control(args, parts, name):
             row = {
                 "time": clock, "mode": pilot.mode, "state": pilot.state, "share": round(pilot.share, 2),
                 "wanted": None if wanted is None else round(wanted, 2), "target": round(pilot.wheel.target, 2),
-                "angle": round(car.angle, 1) if "025" in has else None, "speed": round(car.speed, 2) if "0B4" in has else None,
+                "angle": round(car.angle, 1) if "025" in has else None, "turning": car.turning if "025" in has else None, "speed": round(car.speed, 2) if "0B4" in has else None,
                 "asked": round(pilot.push, 3), "push": s and s.push, "hands": s and s.hands,
                 "seen": car.seen_torque if "260" in has else None, "assist": car.assist if "260" in has else None,
                 "esp": s and s.mode, "black": s and s.black, "white": s and s.white, "red": s and s.red, "green": s and s.green, "slowest": s and s.slowest,
