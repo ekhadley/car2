@@ -61,6 +61,8 @@ def problems(s, parts):
         return ["drive.py does not answer"]
     if s["error"]:
         return [s["error"].strip().splitlines()[-1]]
+    if "mode" not in s:   # its dashboard answers before the main loop runs
+        return ["drive.py is still starting"]
     found = []
     if "camera" in parts and not (s.get("picture") or {}).get("rate"):
         found.append("no pictures from the camera")

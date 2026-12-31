@@ -614,12 +614,27 @@ It keeps most of these between drives and changes them slowly, so it relies on g
 - Its numbers for the RAV4 don't carry over. Those cars take a torque request directly, and here the push goes through the curve of the motor's help, which also fades with speed. That curve is measured (`wheel.py`) and could go in front of the formula.
 - The recorded drives can give rough starting values. They are rough because the driver's hands turned the wheel too.
 
+### Parked tests of version 2 of the ESP's program, 2026-12-31
+
+Engine on, in Park, hands off unless it says otherwise. Data: `data/*_2026-12-31_12-54-46*` and `13-09-07*`. No steering fault in any of them.
+
+| Test | Result |
+|---|---|
+| Driver steering in pass-through, from 87 degrees left to 55 right, up to 4.9 Nm | the car saw the same torque within 0.12 Nm in 99% of the rows. The larger differences were at the first jerk of the wheel, where the two readings are not from the same moment |
+| Push of 1 Nm for 4 s | 0.3 degrees left, 1.5 right |
+| Push of 2 Nm for 4 s | 17 degrees left, 19 right |
+| Hold 5 degrees left, 5 right, then 0, for 4 s each | ended within 1.3 degrees, no overshoot, within 1 degree after 3.2 to 3.8 s |
+| Program error, and hang, without a push and during 2 Nm | the wheel went back 13 degrees. The car saw a false 7 Nm in one message in 3 of the 4 |
+| ESP's USB cable pulled, without a push and during 2 Nm at 16 degrees | the relays went back to the sensor. No fault when the car's messages were read again, after about 1 to 2 minutes. A fault would still have been there, since it stays until the car was off |
+
+- **After a pulled cable, what the car saw at that moment is not recorded.** `drive.py` ends when the ESP is gone, and the log of the car's messages ends with it.
+- **The USB line can get stuck when the ESP was just plugged in.** Gale then reads the same few bytes thousands of times, and `drive.py` says that the ESP does not answer. It happened once in two starts after the cable was plugged in or the program was installed, and starting again fixed it. The 384 garbled lines at the first start after the installation were probably the same (~80%, an agent's guess). While it ran, up to 5 more lines were garbled, and 20 ms of sensor readings were lost.
+
 ### Next steps
 
 In no fixed order. What the road and empty lot tests show will change this list.
 
-- Pull the ESP's USB cable during a push, with the new programs.
-- Install version 2 of the ESP's program, repeat the failure tests with it (program error, hang, pulled USB cable), and knock on the box with the engine on in Park, to see the glitch that cut the assist.
+- Knocking on the box to see the glitch that cut the assist is not planned any more (Ethan, 2026-12-31). `drive.py` still reports and records a jump of the sensor's signal if one happens by itself.
 - Try `MAX_ACC` 30 in the rolling tests, and test at higher speeds. Everything so far is from 10 to 17 mph.
 - Decide how much more than 3 Nm to allow. The outputs reach about 5, shared with the driver's torque.
 - Turn the ignition off during pass-through, leave the ESP plugged in for a minute, and look for a fault at the next start.

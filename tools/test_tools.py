@@ -70,9 +70,10 @@ def test_it_is_not_restarted_while_the_car_moves_or_it_steers():
 
 
 def test_problems_are_named():
-    state = {"error": "", "missing": [], "warning": False, "esp": "off", "picture": {"rate": 20.0}}
+    state = {"error": "", "mode": "off", "missing": [], "warning": False, "esp": "off", "picture": {"rate": 20.0}}
     assert problems(state, ["camera", "car", "esp"]) == []
     assert problems(None, []) == ["drive.py does not answer"]
+    assert problems({"error": "", "source": {"test": ""}}, ["car", "esp"]) == ["drive.py is still starting"]
     assert len(problems(state | {"missing": ["025"], "warning": True, "picture": {}, "esp": "fault"}, ["camera"])) == 4
 
 
