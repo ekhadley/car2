@@ -4,7 +4,7 @@
     python tools/gale.py status                          what runs there now, and what the recorder saw in the last 10 minutes
     python tools/gale.py flash                           install the ESP's program too, then start. Only with the car standing still. It leaves the steering stock meanwhile
     python tools/gale.py fetch [DATE]                    copy the recordings of that day (today) to data/
-    python tools/gale.py stop                            end drive.py and the recorder. With its lid closed, Gale then goes to sleep
+    python tools/gale.py stop                            end everything. With its lid closed, Gale then goes to sleep
 
 What changes something runs on Gale as a systemd unit, so a lost connection doesn't interrupt it. This asks again until Gale answers, for up to 2 minutes.
 """
@@ -83,7 +83,7 @@ if __name__ == "__main__":
         sys.exit(code or start(options))
     elif what == "status":
         print(gale("""git log -1 --format='code: %h, %s'
-for u in car-drive car-recorder; do echo "$u: $(systemctl --user is-active $u)"; done
+for u in car-drive car-recorder car-awake; do echo "$u: $(systemctl --user is-active $u)"; done
 .venv/bin/python live/start.py --status
 echo "last 10 minutes:"; .venv/bin/python live/recorder.py --last 10""")[1])
     elif what == "fetch":

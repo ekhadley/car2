@@ -2,11 +2,11 @@
 
     python live/start.py [OPTIONS OF drive.py]
     python live/start.py --status       only say how it is
-    python live/start.py --stop         end drive.py and the recorder
+    python live/start.py --stop         end all three
     python live/start.py --flash        end drive.py and install the ESP's program
 
 It refuses while the car moves or the program steers, because a restart switches the relays off for a few seconds.
-Both programs run as systemd units, so they outlive the connection and the terminal: car-drive, and car-recorder, which keeps Gale awake. Stopping both lets Gale sleep when its lid is closed.
+Everything runs as systemd units, so it outlives the connection and the terminal: car-drive, car-recorder, and car-awake, which keeps Gale awake with its lid closed. After --stop, Gale sleeps when its lid is closed.
 Afterwards it switches pass-through on if the car's engine is on, it stands still and nobody holds the wheel. Without the car it stays off.
 """
 import json
@@ -94,12 +94,14 @@ if __name__ == "__main__":
         sys.exit(f"left as it is: {reason}")
     if options == ["--stop"]:
         stop_drive()
-        systemctl("stop", "car-recorder")
+        systemctl("stop", "car-recorder", "car-awake")
+        systemctl("reset-failed", "car-drive")
         sys.exit()
     python = PROJECT / ".venv/bin/python"
-    if systemctl("is-active", "car-recorder").stdout.strip() != "active":
-        unit("car-recorder", "-p", "Restart=always", "-p", "RestartSec=2", "systemd-inhibit", "--what=sleep:idle:handle-lid-switch", "--who=recorder.py", "--why=in the car", python, "-u", "live/recorder.py")
-        time.sleep(1)   # it has to hold Gale awake before drive.py stops doing so
+    if systemctl("is-active", "car-awake").stdout.strip() != "active":
+        unit("car-awake", "systemd-inhibit", "--what=sleep:idle:handle-lid-switch", "--who=start.py", "--why=in the car", "sleep", "infinity")
+    systemctl("stop", "car-recorder")
+    unit("car-recorder", "-p", "Restart=always", "-p", "RestartSec=2", python, "-u", "live/recorder.py")
     stop_drive()
     if options == ["--flash"]:
         sys.exit(subprocess.run(["uvx", "--offline", "--python", "3.13", "platformio", "run", "-t", "upload"], cwd=PROJECT / "firmware/esp").returncode)

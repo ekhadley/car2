@@ -1,4 +1,4 @@
-"""Records on Gale what goes on around drive.py: USB connections, the network, sleep, the battery, and what the programs say. start.py runs it, and it keeps Gale awake with the lid closed.
+"""Records on Gale what goes on around drive.py: USB connections, the network, sleep, the battery, and what the programs say. start.py runs it.
 
     python live/recorder.py
     python live/recorder.py --last 10      print the events of the last 10 minutes
@@ -132,7 +132,7 @@ class Recorder:
                 self.alert("drive.py stopped, " + re.sub(r"[^\w .,:-]", "", error.strip().splitlines()[-1]))
             for key, words in (("warning", "steering fault"), ("missing", "messages missing from the car")):
                 was, is_ = before and before.get(key), self.state and self.state.get(key)
-                if is_ != was and before and self.state:
+                if (is_ or None) != (was or None) and before and self.state:
                     self.write(now, "car", text=f"{words}: {is_ or 'over'}")
             if now - sampled > SAMPLE:
                 sampled = now

@@ -583,7 +583,7 @@ From the tests above, with the model in `tools/bench.py`. An agent's analysis, n
 - **On the model, two changes help**, each alone: letting the push change by 40 Nm per second in place of 15 (average overshoot 0.1 degrees in place of 0.9), or `MAX_ACC` 30 in place of 80, so that the wanted angle moves more gently (also 0.1). The first costs a safeguard: a wrong push would reach 3 Nm in 0.08 s and not 0.2. The second costs quickness, and can be set while `drive.py` runs.
 - **How far to trust the model:** predicting each drive from the two others, it ranked the three versions of the controller correctly, but its average overshoot was 4.1, 3.4 and 0.7 degrees where the wheel did 9.5, 4.8 and 1.9. All tests were at 11 to 17 mph.
 
-**Gale slept during the restart at 10:46.** Only `drive.py` kept it awake with the lid closed, so ending it to restart it suspended Gale in the same second, until the lid was opened 90 s later. The recorder now holds Gale awake by itself.
+**Gale slept during the restart at 10:46.** Only `drive.py` kept it awake with the lid closed, so ending it to restart it suspended Gale in the same second, until the lid was opened 90 s later. `start.py` now holds Gale awake with a unit of its own, `car-awake`.
 
 ### Next steps
 

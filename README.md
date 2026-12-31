@@ -13,7 +13,7 @@ Status on 2026-12-31: **everything is connected in one program, `drive.py`. It t
 
 From Tav: `python tools/gale.py start` brings the committed code to Gale, starts everything there and says what is wrong, if anything. `status`, `stop`, `fetch` (copies the recordings) and `flash` (installs the ESP's program) work the same way. On Gale itself, `.venv/bin/python live/start.py` starts what is there. The page is http://localhost:7441, and it also opens on the phone over Tailscale. The docstring of `drive.py` has the options.
 
-`recorder.py` runs next to `drive.py`. It keeps Gale awake with the lid closed, and records lost USB connections, the network, sleep and the battery. When a device drops out it plays two low tones, and if the car stands still it also sends a message to the phone. **Run `tools/gale.py stop` after a drive, or Gale stays awake and empties its battery.**
+`start` also keeps Gale awake with the lid closed. `recorder.py` runs next to `drive.py` and records lost USB connections, the network, sleep and the battery. When a device drops out it plays two low tones, and if the car stands still it also sends a message to the phone. **Run `tools/gale.py stop` after a drive, or Gale stays awake and empties its battery.**
 
 - **Modes:** Off (relays off), Pass through, and Follow lane. The cruise control main switch also starts and ends lane following. Two test modes hold an angle or push with a fixed torque, also while parked.
 - **What it does when you steer or brake** can be switched on the page, because it isn't decided yet: give way and come back, or stop; go on, or wait.
