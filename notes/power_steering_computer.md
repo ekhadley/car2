@@ -554,7 +554,7 @@ Engine on, in Park, hands off unless it says otherwise. Data: `data/*_2026-12-31
 
 ### First pushes in a rolling car, 2026-12-31
 
-On an empty country road at 10 to 17 mph, hands off, with `scratch/measure_rolling.py`. Logs on Gale: `drive_2026-12-31_10-23-55`, `10-48-04` and `10-55-17`, about. No fault, no lost message. The driver took over several times with about 2 Nm, and the push let go each time.
+On an empty country road at 10 to 17 mph, hands off, with `scratch/measure_rolling.py`. Logs on Gale: `drive_2026-12-31_10-23-55`, `10-48-04` and `10-55-18`. No fault, no lost message. The driver took over several times with about 2 Nm, and the push let go each time.
 
 | Test | Result |
 |---|---|
