@@ -462,7 +462,7 @@ Toyota's [light kit instructions](https://www.toyotapartsdeal.com/resources/inst
 `drive.py` and the ESP's program in C replace `hold.py`, `passthrough.py`, `push.py`, `hold_angle.py` and `esp_main.py`, which are in `scratch/`. The C program is on the car's ESP since 2026-12-31. `fake_car.py` runs its real decision code in the tests at the desk.
 
 - **Install the ESP's program**, relays off, car standing: `python tools/gale.py flash` from Tav, or on Gale `cd ~/wgmn/car/firmware/esp && uvx --offline --python 3.13 platformio run -t upload`. Gale has everything for this without internet.
-- **Version 2 of the program sends every reading of the sensor**, 1,000 per second, and its USB line runs at 460,800 baud. `drive.py` needs that version. Built and tested at the desk on 2026-12-31, but **not yet installed on the car's ESP**, so install it before the next test. Until then `drive.py` says that the ESP does not answer, and the steering stays stock.
+- **The program sends every reading of the sensor**, 1,000 per second, and its USB line runs at 460,800 baud. Version 3 does that only while commands come, and stops a second after the last one. `drive.py` needs version 3. **The car's ESP has version 2** (2026-12-31, 13:13), so run `tools/gale.py flash` before the next test. Until then `drive.py` stops with an error, and the steering stays stock.
 - **Glitches of the sensor's signals:** `drive.py` saves all readings in `data/drive_DATE.sensor.txt`, about 30 MB per hour, and reports a jump of over 200 mV within a millisecond. `tools/report.py` draws the 30 s around each one. The recording runs as long as `drive.py` does, also with the relays off. Each value is the average of 4 samples within about a third of a millisecond, so a break shorter than that looks smaller than it is.
 - **Go back to MicroPython:** `uvx --offline --python 3.13 esptool --port /dev/ttyUSB0 erase-flash`, the same with `write-flash 0x1000 ~/lanecam/esp/esp32_micropython_v1.29.0.bin`, then `uvx --offline --python 3.13 mpremote connect /dev/ttyUSB0 cp ~/lanecam/esp/esp_main.py :main.py`.
 - **Run it:** `drive.py`, see "Driving" in the README. Crash and hang, for the failure tests, are buttons under "Tests".
@@ -627,14 +627,16 @@ Engine on, in Park, hands off unless it says otherwise. Data: `data/*_2026-12-31
 | Program error, and hang, without a push and during 2 Nm | the wheel went back 13 degrees. The car saw a false 7 Nm in one message in 3 of the 4 |
 | ESP's USB cable pulled, without a push and during 2 Nm at 16 degrees | the relays went back to the sensor. No fault when the car's messages were read again, after about 1 to 2 minutes. A fault would still have been there, since it stays until the car was off |
 
-- **After a pulled cable, what the car saw at that moment is not recorded.** `drive.py` ends when the ESP is gone, and the log of the car's messages ends with it.
-- **The USB line can get stuck when the ESP was just plugged in.** Gale then reads the same few bytes thousands of times, and `drive.py` says that the ESP does not answer. It happened once in two starts after the cable was plugged in or the program was installed, and starting again fixed it. The 384 garbled lines at the first start after the installation were probably the same (~80%, an agent's guess). While it ran, up to 5 more lines were garbled, and 20 ms of sensor readings were lost.
+- **What the car saw at the moment that the cable was pulled is not recorded** in these tests, because the log ended with `drive.py`. It now goes on for 20 s after an error.
+- **The USB line can get stuck when the ESP was just plugged in.** Gale then read the same few bytes thousands of times, and `drive.py` said that the ESP does not answer. It happened once in two starts after the cable was plugged in or the program was installed, and starting again fixed it. The first start after the installation was probably the same (~85%): it had 384 garbled lines and about 54 more valid answers than questions, so old data was repeated. Version 1 never did this, and it only spoke when asked, while version 2 also sent readings when nothing on Gale took them. That is why version 3 waits for commands. Whether it helps is not tested (~75% that it does, an agent's guess).
+- While it ran, up to 5 more lines were garbled, and 20 ms of sensor readings were lost.
 
 ### Next steps
 
 In no fixed order. What the road and empty lot tests show will change this list.
 
 - Knocking on the box to see the glitch that cut the assist is not planned any more (Ethan, 2026-12-31). `drive.py` still reports and records a jump of the sensor's signal if one happens by itself.
+- Install version 3 of the ESP's program. Then plug its cable out and in and start `drive.py`, a few times, to see whether the USB line still gets stuck.
 - Try `MAX_ACC` 30 in the rolling tests, and test at higher speeds. Everything so far is from 10 to 17 mph.
 - Decide how much more than 3 Nm to allow. The outputs reach about 5, shared with the driver's torque.
 - Turn the ignition off during pass-through, leave the ESP plugged in for a minute, and look for a fault at the next start.

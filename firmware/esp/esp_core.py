@@ -14,7 +14,7 @@ class Command(ctypes.Structure):
 
 
 class Core(ctypes.Structure):
-    _fields_ = [("mode", ctypes.c_int), ("push", ctypes.c_float), ("wanted", ctypes.c_float), ("hands", ctypes.c_float), ("red", ctypes.c_int), ("green", ctypes.c_int), ("black", ctypes.c_int), ("white", ctypes.c_int), ("relays", ctypes.c_bool), ("number", ctypes.c_int), ("last_push", ctypes.c_uint32), ("last_good", ctypes.c_uint32), ("switched", ctypes.c_uint32), ("last_step", ctypes.c_uint32), ("sensor_ok", ctypes.c_bool)]
+    _fields_ = [("mode", ctypes.c_int), ("push", ctypes.c_float), ("wanted", ctypes.c_float), ("hands", ctypes.c_float), ("red", ctypes.c_int), ("green", ctypes.c_int), ("black", ctypes.c_int), ("white", ctypes.c_int), ("relays", ctypes.c_bool), ("number", ctypes.c_int), ("last_push", ctypes.c_uint32), ("last_good", ctypes.c_uint32), ("switched", ctypes.c_uint32), ("last_step", ctypes.c_uint32), ("sensor_ok", ctypes.c_bool), ("last_heard", ctypes.c_uint32), ("listening", ctypes.c_bool)]
 
 
 class Readings(ctypes.Structure):

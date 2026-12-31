@@ -1,6 +1,6 @@
 """The USB line to the ESP32, whose program is in firmware/esp/. Every line in both directions ends in a checksum.
 
-The ESP answers each command with a status. Unasked, it also sends every reading of the torque sensor: one per millisecond, 20 in a line.
+The ESP answers each command with a status. While commands come, it also sends every reading of the torque sensor: one per millisecond, 20 in a line.
 """
 import binascii
 import glob
@@ -8,7 +8,7 @@ from collections import namedtuple
 
 import serial
 
-VERSION = 2  # of the ESP's program, as in core.h
+VERSION = 3  # of the ESP's program, as in core.h
 RESETS = {1: "power on", 3: "restarted by software", 4: "crash", 5: "watchdog", 6: "watchdog", 7: "watchdog", 9: "brownout"}  # esp_reset_reason()
 # push and hands in Nm, positive is left. red and green in mV at the pins, black and white are output levels, slowest is the ESP's longest loop in microseconds
 Status = namedtuple("Status", "number version mode push hands red green black white slowest uptime reset")

@@ -4,7 +4,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define VERSION 2
+#define VERSION 3
 #define BLOCK 20   // sensor readings that go to the laptop in one line
 
 enum { OFF, SWITCHING, PASS, FAULT };                              // modes. OFF and FAULT: relays off, the sensor is connected to the computer
@@ -27,6 +27,8 @@ typedef struct {
     int number;               // of the last command
     uint32_t last_push, last_good, switched, last_step;   // microseconds
     bool sensor_ok;
+    uint32_t last_heard;
+    bool listening;           // the laptop sent something within the last second
 } Core;
 
 // Every reading of the sensor, one per millisecond, for the laptop's log
@@ -39,6 +41,6 @@ typedef struct {
 void core_start(Core *core, uint32_t now);
 void core_step(Core *core, uint32_t now, int red, int green, const Command *command);   // command is NULL when no new one came
 bool parse_command(const char *line, Command *command);                                 // false if the line is garbled
-bool collect(Readings *readings, const Core *core, uint32_t uptime_ms);                 // adds the core's last reading. True when that filled the block, and the next call starts a new one
+bool collect(Readings *readings, const Core *core, uint32_t uptime_ms);                 // adds the core's last reading, while the laptop listens. True when that filled the block, and the next call starts a new one
 int format_readings(char *text, int size, const Readings *readings);
 int format_status(char *text, int size, const Core *core, int slowest, uint32_t uptime_ms, int reset_reason);

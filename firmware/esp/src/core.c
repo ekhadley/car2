@@ -20,6 +20,7 @@
 #define SUM_LOW 3097             // mV, red plus green at the pins: 4.6 V and 5.6 V at the sensor. The car's computer allows 4.85 to 5.35 V
 #define SUM_HIGH 3770
 #define SENSOR_TIMEOUT 10000     // microseconds of bad signals until the relays go back
+#define LISTENING 1000000        // microseconds without a command until the readings stop. The USB chip repeated old data when it was sent readings that nobody took
 #define SETTLE 30000             // microseconds for the relays to stop bouncing
 
 static float limit(float value, float low, float high) {
@@ -55,6 +56,8 @@ void core_step(Core *core, uint32_t now, int red, int green, const Command *comm
 
     if (command) {
         core->number = command->number;
+        core->last_heard = now;
+        core->listening = true;
         if (command->kind == COMMAND_OFF) core->mode = OFF;
         if (command->kind == COMMAND_START && core->mode == OFF && core->sensor_ok) {
             core->mode = SWITCHING;
@@ -65,6 +68,7 @@ void core_step(Core *core, uint32_t now, int red, int green, const Command *comm
             core->last_push = now;
         }
     }
+    if ((uint32_t)(now - core->last_heard) >= LISTENING) core->listening = false;
     if ((uint32_t)(now - core->last_push) >= PUSH_TIMEOUT) core->wanted = 0;
     if (core->mode == SWITCHING && (uint32_t)(now - core->switched) >= SETTLE) core->mode = PASS;
     if ((core->mode == SWITCHING || core->mode == PASS) && (uint32_t)(now - core->last_good) >= SENSOR_TIMEOUT) core->mode = FAULT;
@@ -118,7 +122,8 @@ int format_status(char *text, int size, const Core *core, int slowest, uint32_t 
 }
 
 bool collect(Readings *readings, const Core *core, uint32_t uptime_ms) {
-    if (readings->count == BLOCK) readings->count = 0;
+    if (readings->count == BLOCK || !core->listening) readings->count = 0;
+    if (!core->listening) return false;
     if (readings->count == 0) readings->start_ms = uptime_ms;
     readings->mode = core->mode;
     readings->red[readings->count] = core->red;

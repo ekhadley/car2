@@ -57,6 +57,7 @@ PROJECT = HERE.parent
 DATA = PROJECT / "data"
 PORT = 7441
 PERIOD = 0.02
+CAR_LOG_AFTER = 20    # seconds for which the car's messages are still recorded after an error. A steering fault shows in 0x394 every 0.3 s
 ADJUSTABLE = ("KP", "KI", "KD", "KH", "KF", "LEAD", "CLOSE", "MAX_RATE", "MAX_ACC")   # of wheel.py, while it runs
 UNCLEAR = 1.0         # seconds after which it warns while steering: with our network without both lines, with openpilot's model unsure of both. Later it has to stop
 MOST_LANE_AGE = 0.4   # seconds since the camera took the picture that the wanted angle comes from. Usual is about 0.1
@@ -80,6 +81,7 @@ class Shared:
     video = {"at": 0.0, "paused": False}   # what the dashboard asked of the recorded drive
     position = 0.0            # where the recorded drive is, in seconds
     pretend = None            # the fake_car.py process
+    last_log = None           # the thread that records the car after an error
 
 
 shared = Shared()
@@ -316,6 +318,15 @@ def play(name, args):
 
 # ---- the main loop
 
+def log_car_after(adapter, can_log):
+    """After an error, record for a while what the car makes of it."""
+    end = time.monotonic() + CAR_LOG_AFTER
+    while shared.again is None and time.monotonic() < end:
+        can_log.writelines(f"{time.time():.4f} {msg_id} {data}\n" for msg_id, data in adapter.read(0.1))
+        can_log.flush()
+    adapter.close()
+
+
 def control(args, parts, name):
     car = Car()
     esp = adapter = None
@@ -353,6 +364,7 @@ def control(args, parts, name):
         log = csv.writer(open(DATA / f"drive_{name}.control.csv", "w", buffering=1 << 14))
         log.writerow("time mode state share wanted target angle turning speed asked push hands seen assist esp black white red green slowest brake blinker gear lane_age".split())
     before, last_state, cruise, uptime = time.monotonic(), pilot.state, None, 0
+    failed = False
     next_tick, longest, shown, warned, jumped = before, 0.0, 0.0, -1e9, -1e9
     try:
         while True:
@@ -362,6 +374,7 @@ def control(args, parts, name):
             dt, before = now - before, now
             longest = max(longest * 0.99, dt)
             if shared.error or shared.again is not None:
+                failed = bool(shared.error)
                 return
             if adapter:
                 for msg_id, data in adapter.read(0):
@@ -447,12 +460,20 @@ def control(args, parts, name):
                     "missing": car.missing(now) if adapter else [], "warning": car.warning if "394" in has else None, "cruise": car.cruise if adapter else None,
                     "longest": round(longest * 1000), "lost": esp.sent - esp.answered - 1 if esp else None, "garbled": esp.garbled if esp else None, "readings_lost": esp.lost if esp else None, "events": list(events),
                 }
+    except Exception:
+        failed = True
+        raise
     finally:
-        if esp:
-            esp.send("on", 0.0) if shared.error else esp.send("off")
-            esp.port.flush()
-        if adapter:
-            adapter.close()
+        try:
+            if esp:
+                esp.send("on", 0.0) if shared.error else esp.send("off")
+                esp.port.flush()
+        finally:
+            if adapter and failed and can_log:
+                shared.last_log = threading.Thread(target=log_car_after, args=(adapter, can_log), daemon=True)   # in the background, so that the error sounds at once
+                shared.last_log.start()
+            elif adapter:
+                adapter.close()
 
 
 if __name__ == "__main__":
@@ -505,5 +526,7 @@ if __name__ == "__main__":
         play("error", args)
     while shared.again is None:   # keep the dashboard up, with the error on it
         time.sleep(0.05)
+    if shared.last_log:
+        shared.last_log.join()
     stop_camera()
     os.execv(sys.executable, [sys.executable, sys.argv[0], *shared.again])

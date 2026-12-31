@@ -174,13 +174,26 @@ def test_every_reading_reaches_the_laptop():
     esp.step(0, *REST, START)
     for i in range(1, 2001):
         sent.append((i, rng.randint(0, 3300), rng.randint(0, 3300)))
-        esp.step(i * 1000, *sent[-1][1:])
+        esp.step(i * 1000, *sent[-1][1:], on(0.0) if i % 20 == 0 else None)
         if line := esp.collect(i):
             lines.append(line)
     assert len(lines) == 100 and max(map(len, lines)) < 160
     got = [parse_line(line.rstrip(b"\n")) for line in lines]
     assert [(g.start + k, g.red[k], g.green[k]) for g in got for k in range(20)] == sent
     assert parse_line(lines[0].replace(b"r", b"x", 1).rstrip(b"\n")) is None
+
+
+def test_readings_are_sent_only_while_the_laptop_talks():
+    esp = Esp()
+    def lines(start, ms, command=None):
+        found = 0
+        for i in range(start, start + ms):
+            esp.step(i * 1000, *REST, command if i == start else None)
+            found += esp.collect(i) is not None
+        return found
+    assert lines(1, 3000) == 0
+    assert lines(3001, 5000, parse(signed_line("1 ask").strip())) == 50   # for one second
+    assert lines(8001, 500, parse(signed_line("2 ask").strip())) == 25
 
 
 if __name__ == "__main__":

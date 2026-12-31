@@ -153,6 +153,17 @@ def parked_esp_dead(run):
     run.until(lambda s: s["mode"] == "off" and "does not answer" in s["why"], 2)
 
 
+def parked_esp_unplugged(run):
+    run.on("push", push=1.0)
+    run.until(lambda s: s["push"] == 1.0)
+    run.car.unplug_esp()
+    took = run.until(lambda s: s["error"], 2)
+    assert "Input/output error" in run.state()["error"], run.state()["error"]
+    time.sleep(0.5)
+    assert run.car.can_closed, "the CAN adapter stayed open"
+    print(f"    the error showed after {took:.2f} s")
+
+
 def parked_sensor_wire_opens(run):
     run.on("push", push=1.0)
     run.until(lambda s: s["push"] == 1.0)

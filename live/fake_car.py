@@ -64,6 +64,7 @@ class FakeCar:
         self.turning = 0.0          # degrees per second
         self.replace = {}           # message ID: data to send in place of the recorded one
         self.can_silent = False
+        self.can_closed = False     # drive.py let go of the adapter
         self.esp_dead = False       # neither answers nor drives the outputs
         self.sensor_broken = False
         self.garble = 0.0           # share of the ESP's answers that arrive damaged
@@ -93,6 +94,12 @@ class FakeCar:
         """Send this now, and in place of every later message with this ID."""
         self.replace[msg_id] = data
         write(self.can_port, f"t{msg_id}{len(data)}{data.hex().upper()}\r".encode())
+
+    def unplug_esp(self):
+        self.esp_dead, self.can_closed = True, False   # opening the adapter closes it first
+        time.sleep(0.05)            # the loop is done with the port
+        os.close(self._a)
+        os.close(self.esp_port)
 
     def restart_esp(self, reset_reason=1):
         self.esp, self.esp_started, self.reset_reason, self.text = esp_core.Esp(self.now()), time.monotonic(), reset_reason, b""
@@ -156,6 +163,7 @@ class FakeCar:
                         write(self.esp_port, line)
             # the bus
             asked = read(self.can_port)
+            self.can_closed |= asked.startswith(b"C\r") or b"\rC\r" in asked
             if b"V\r" in asked:
                 write(self.can_port, b"b158aa7-dirty fake\r")
             if self.wish != wish:
