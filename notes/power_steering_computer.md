@@ -609,7 +609,7 @@ It keeps most of these between drives and changes them slowly, so it relies on g
 
 **What this could mean here** (an agent's reading, not tested):
 
-- Above about 30 mph, the same formula may do without a good model of how the wheel sticks and jumps (~70%). It treats friction as one number, while the tests here suggest that friction grows with the motor's force (see above). At 10 to 17 mph, where the tests so far were, it learns nothing and relies on a high P.
+- Above about 30 mph, the same formula may do without a good model of how the wheel sticks and jumps (~70%). It treats friction as one number, while the tests here suggest that friction grows with the motor's force (see above). At 10 to 17 mph, where the tests so far were, it doesn't learn strength or friction, and relies on a high P.
 - Straight ahead is probably the first value to learn live, then motor strength and friction as slow corrections.
 - Its numbers for the RAV4 don't carry over. Those cars take a torque request directly, and here the push goes through the curve of the motor's help, which also fades with speed. That curve is measured (`wheel.py`) and could go in front of the formula.
 - The recorded drives can give rough starting values. They are rough because the driver's hands turned the wheel too.
