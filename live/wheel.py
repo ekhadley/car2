@@ -7,9 +7,11 @@ The help is in thousands of the units that the car reports (Car.assist / 1000).
 
 The error is taken LEAD seconds ahead, because the motor follows late. KH is what it takes to hold the wheel off center, and KF what it takes against friction to get it moving.
 Measured on 2026-12-31: the curve, parked (it explains over 99% of the help), and how much of that help is left at each speed, from a drive of 17 minutes.
-The gains come from a model of the rolling wheel, fitted to hands-off pushes at 12 mph (scratch/fit_rolling.py): friction 0.31 of help, 0.033 per degree toward the center, a motor lag of 30 ms. The model predicted the overshoot of other gains on the road.
+The gains and MAX_ACC come from a model of the rolling wheel, fitted to five tests at 10 to 16 mph with the controller in the loop (scratch/fit_loop.py). It has friction of 0.2 of help, 0.04 per degree toward the center, a motor lag of 35 ms, and the angle arrives up to 30 ms late.
 On the parked car, whose tires grip, they are slow. At higher speeds nothing but the help is measured.
 """
+import math
+
 import numpy as np
 
 SPEEDS = [0, 8.3, 13.9, 19.4, 25]           # m/s
@@ -19,14 +21,15 @@ HELP = [1.0, 0.58, 0.40, 0.35, 0.35, 0.33, 0.31, 0.29]       # the motor's help 
 NOTHING, BEND, SLOPE = 0.32, 0.42, 2.28     # the curve: no help below NOTHING Nm, and SLOPE per Nm once it is about BEND past that
 PUSHES = np.linspace(0, 6, 601)
 
-KP = 0.12           # help per degree
-KD = 0.01           # help per degree per second
-KI = 0.6            # help per degree and second
-KH = 0.03           # help per wanted degree
-KF = 0.3            # help
-LEAD = 0.03         # seconds
+KP = 0.23           # help per degree
+KD = 0.017          # help per degree per second
+KI = 0.3            # help per degree and second
+KH = 0.01           # help per wanted degree
+KF = 0.22           # help
+LEAD = 0.015        # seconds
 CLOSE = 0.3         # degrees of error at which the slowly growing part stops growing. Friction holds the wheel there, and more would make it creep and jump
 MAX_RATE = 40       # degrees per second that the wanted angle may move
+MAX_ACC = 80        # degrees per second² by which that may change, so that the wheel can keep up and doesn't shoot past
 MAX_SUM = 3.0       # help that the slowly growing part may reach
 
 
@@ -42,18 +45,22 @@ class Wheel:
 
     def release(self, angle):
         """Forget everything and start from the wheel's present angle."""
-        self.target, self.sum = angle, 0.0
+        self.target, self.pace, self.sum = angle, 0.0, 0.0   # pace: how fast the wanted angle moves, in degrees per second
 
     def push(self, wanted, angle, turning, speed, dt, share=1.0):
         """turning is in degrees per second. share is 1 when the program steers alone, and goes to 0 as the driver takes over."""
         if share == 0:
             self.release(angle)
             return 0.0
-        step = float(np.clip(wanted - self.target, -MAX_RATE * dt, MAX_RATE * dt))
-        self.target += step
+        gap = wanted - self.target
+        fastest = math.copysign(min(MAX_RATE, math.sqrt(2 * MAX_ACC * abs(gap))), gap)   # so that it can still stop there
+        self.pace += float(np.clip(fastest - self.pace, -MAX_ACC * dt, MAX_ACC * dt))
+        if abs(gap) < 0.02 and abs(self.pace) < 1.5 * MAX_ACC * dt:
+            self.pace = gap / dt
+        self.target += self.pace * dt
         error = self.target - angle
-        coming = error + LEAD * (step / dt - turning)
-        help_ = KP * coming + KD * (step / dt - turning) + KH * self.target + KF * float(np.clip(step / dt / 5, -1, 1)) + self.sum
+        coming = error + LEAD * (self.pace - turning)
+        help_ = KP * coming + KD * (self.pace - turning) + KH * self.target + KF * float(np.clip(self.pace / 5, -1, 1)) + self.sum
         push = float(np.sign(help_) * np.interp(abs(help_), motor_help(PUSHES, speed), PUSHES))
         if share == 1 and abs(error) > CLOSE and (abs(push) < self.max_push or push * error < 0):  # not while it can't push harder, or it would have to unwind later
             self.sum = float(np.clip(self.sum + KI * error * dt, -MAX_SUM, MAX_SUM))

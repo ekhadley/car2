@@ -379,7 +379,7 @@ def control(args, parts, name):
                         continue
                     if "wheel" in request:   # try other settings of wheel.py, until this program starts again
                         for key, value in request.pop("wheel").items():
-                            assert key in ("KP", "KI", "KD", "KH", "KF", "LEAD", "CLOSE", "MAX_RATE") and 0 <= value <= 100, (key, value)
+                            assert key in ("KP", "KI", "KD", "KH", "KF", "LEAD", "CLOSE", "MAX_RATE", "MAX_ACC") and 0 <= value <= 100, (key, value)
                             setattr(wheel, key, value)
                             say(f"wheel.{key} = {value}")
                     if "offset" in request:

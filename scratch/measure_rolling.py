@@ -20,6 +20,7 @@ import wave
 ADDRESS = os.environ.get("DRIVE", "http://localhost:7441")
 MPH = 2.23694
 MOST_ANGLE = 35
+STRAIGHT = 0.8   # what drive.py's angle reads when the car goes straight, on 2026-12-31. Angles are around it
 SOUNDS = {"start": (660, 990), "stopped": (330,), "done": (520, 660, 790, 1050)}
 
 
@@ -73,11 +74,11 @@ def wait_for_calm():
 def run(kind, size):
     """True when it is done with, False to try again."""
     steps = [(size, 0.8), (-size, 1.6), (size, 0.8)] if kind == "push" else [(size, 2), (-size, 2), (0, 2)]
-    ask(mode=kind, **{kind: 0})
+    ask(mode=kind, **{kind: STRAIGHT if kind == "angle" else 0})
     time.sleep(1.1)   # its share of the push needs a second to come up
     rows = []
     for value, seconds in steps:
-        ask(**{kind: value})
+        ask(**{kind: value + (STRAIGHT if kind == "angle" else 0)})
         end = time.monotonic() + seconds
         while time.monotonic() < end:
             s = state()
@@ -100,7 +101,7 @@ def run(kind, size):
 
 
 tests = [(kind, float(size)) for kind, size in (word.split(":") for word in sys.argv[1:])]
-assert tests and all(kind in ("push", "angle") and 0 < size <= {"push": 3, "angle": 15}[kind] for kind, size in tests), tests
+assert tests and all(kind in ("push", "angle") and 0 < size <= {"push": 3, "angle": 14}[kind] for kind, size in tests), tests
 try:
     for kind, size in tests:
         while True:
