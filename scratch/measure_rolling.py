@@ -1,11 +1,11 @@
-"""Measure how the wheel answers to small pushes while the car ROLLS SLOWLY in an empty lot: python scratch/measure_rolling.py push:1 push:1.5 angle:5
+"""Measure how the wheel answers to small pushes while the car ROLLS SLOWLY on an empty lot or road: python scratch/measure_rolling.py push:1 push:1.5 angle:5
 
 THIS MOVES THE STEERING WHEEL OF A MOVING CAR. drive.py has to be running, and it logs everything. This needs no network and no screen.
 It switches pass-through on when the car stands still and the hands are off. Then it goes through the tests in order. Each one starts by itself, after two rising tones, when the car has gone steadily at 8 to 18 mph with a nearly straight wheel and light hands for 1.5 s.
 - push:1 pushes with 1 Nm: 0.8 s left, 1.6 s right, 0.8 s left. That ends about where it began.
 - angle:5 holds 5 degrees left, then right, then 0, for 2 s each.
-Braking, holding the wheel with more than 1.5 Nm, a blinker, or leaving 5 to 22 mph ends a test at once with a low tone, and it comes again later. So does a wheel past 35 degrees, but that test is not repeated. Four rising tones: all done, and pass-through stays on. Three low tones: something failed, and it ended.
-Start it in the lot, because it would also begin on a street. Start drive.py with --quiet, so that only these tones play.
+Holding the wheel with more than 1.5 Nm or leaving 5 to 22 mph ends a test at once with a low tone, and it comes again later. The brake doesn't, so that the driver can hold the speed (Ethan). So does a wheel past 35 degrees, but that test is not repeated. Four rising tones: all done, and pass-through stays on. Three low tones: something failed, and it ended.
+Start it there, because it would also begin on any slow street. Start drive.py with --quiet, so that only these tones play.
 """
 import json
 import math
@@ -51,7 +51,7 @@ def check(s):
 
 def in_the_way(s):
     mph = s["speed"] * MPH
-    return "" if s["gear"] == "D" and 5 < mph < 22 and not s["brake"] and not s["blinker"] and abs(s["hands"]) < 1.5 else f"gear {s['gear']}, {mph:.0f} mph, brake {s['brake']}, blinker {s['blinker']!r}, hands {s['hands']:.1f} Nm"
+    return "" if s["gear"] == "D" and 5 < mph < 22 and abs(s["hands"]) < 1.5 else f"gear {s['gear']}, {mph:.0f} mph, hands {s['hands']:.1f} Nm"
 
 
 def wait_for_calm():
