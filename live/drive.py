@@ -63,6 +63,9 @@ SAVE_EVERY = 5        # seconds
 BEHIND_TIME = 20      # seconds over which it looks at how far off the wheel is
 BEHIND = 1.5          # degrees off on average in that time: it says so. It was 0.4 in the first lane following. A guess
 MOST_EMPTY = 30       # empty pictures in a row, about 1 second, before it gives up on the camera. Claude's guess
+ROAD = np.s_[430:660:8, 200:1080:8]   # the part of the picture that should be well exposed
+ROAD_BRIGHT, TOO_DARK, TOO_BRIGHT = 115, 60, 165   # brightness of that part: wanted, and where the camera's own exposure has gone wrong. In good daylight pictures of three drives it was 94 to 142
+LONG_EXPOSURE = 200   # in 0.1 ms. When the camera already exposes this long and the road is still dark, it is night, and that is right
 CAR_LOG_AFTER = 20    # seconds for which the car's messages are still recorded after an error. A steering fault shows in 0x394 every 0.3 s
 ADJUSTABLE = ("KP", "KI", "KD", "LEAD", "CLOSE", "MAX_RATE", "MAX_ACC")   # of wheel.py, while it runs
 UNCLEAR = 1.0         # seconds after which it warns while steering: with our network without both lines, with openpilot's model unsure of both. Later it has to stop
@@ -81,6 +84,7 @@ class Shared:
     error = ""
     news = threading.Condition()          # a new picture, or a new lane
     requests = collections.deque()        # from the dashboard
+    notes = collections.deque()           # from other threads, for the list of events
     offset = steer.USUAL_OFFSET
     camera = None             # the ffmpeg process
     again = None              # the options to start this program again with
@@ -106,12 +110,17 @@ def guarded(work):
 
 # ---- camera and lane
 
-def camera_command(args, name):
+def find_camera():
     cameras = list(Path("/dev/v4l/by-id").glob("*1080P_Pro_Stream*index0"))
     assert cameras, "camera not found: check the USB cable"
+    return cameras[0]
+
+
+def camera_command(args, name):
+    camera = find_camera()
     for control in ("focus_automatic_continuous=0", "focus_absolute=0,exposure_dynamic_framerate=0"):
-        subprocess.run(["v4l2-ctl", "-d", cameras[0], "-c", control], check=True)
-    command = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-use_wallclock_as_timestamps", "1", "-f", "v4l2", "-input_format", "mjpeg", "-framerate", "30", "-video_size", "1280x720", "-i", str(cameras[0]), "-c", "copy", "-flush_packets", "1", "-f", "mpjpeg", "-"]
+        subprocess.run(["v4l2-ctl", "-d", camera, "-c", control], check=True)
+    command = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-use_wallclock_as_timestamps", "1", "-f", "v4l2", "-input_format", "mjpeg", "-framerate", "30", "-video_size", "1280x720", "-i", str(camera), "-c", "copy", "-flush_packets", "1", "-f", "mpjpeg", "-"]
     if args.record:
         command = ["systemd-inhibit", "--what=idle", "--who=drive.py", "--why=recording", *command, "-c", "copy", str(DATA / f"drive_{name}.mkv")]
     return command
@@ -219,6 +228,34 @@ class Ours:
         }
 
 
+def better_exposure(road, exposure):
+    """The exposure that should make the road as bright as wanted, or None when the camera's own is fine. The brightness goes with about the 0.7th power of the exposure (3 gave 46 and 26 gave 210, 2026-12-31)."""
+    if TOO_DARK <= road <= TOO_BRIGHT or road < TOO_DARK and exposure >= LONG_EXPOSURE:
+        return None
+    return round(min(LONG_EXPOSURE, max(3, exposure * (ROAD_BRIGHT / max(road, 5)) ** (1 / 0.7))))
+
+
+def watch_exposure():
+    """The camera's automatic exposure sometimes stops at a wrong value, mostly its darkest, and stays there. This sets a better one and lets the camera go on from it. When that doesn't help, it waits longer each time."""
+    camera, wrong_since, wait = find_camera(), None, 1.0
+    while True:
+        time.sleep(0.1)
+        road = shared.seen.get("road")
+        if road is None or TOO_DARK <= road <= TOO_BRIGHT:
+            wrong_since, wait = None, 1.0
+            continue
+        wrong_since = wrong_since or time.monotonic()
+        if time.monotonic() - wrong_since < wait / 2:
+            continue
+        asked = subprocess.run(["v4l2-ctl", "-d", camera, "-C", "exposure_time_absolute"], capture_output=True, text=True)
+        words = asked.stdout.split()
+        better = better_exposure(road, int(words[1])) if asked.returncode == 0 else None   # a control message can get lost on this USB line. Then it asks again later
+        if better:
+            done = [subprocess.run(["v4l2-ctl", "-d", camera, "-c", control], capture_output=True).returncode for control in ("auto_exposure=1", f"exposure_time_absolute={better}", "auto_exposure=3")]
+            shared.notes.append(f"the road's brightness was {road:.0f}: exposure from {words[1]} to {better}{'' if not any(done) else ', but the camera did not take it'}")
+        wrong_since, wait = time.monotonic(), min(60.0, wait * 2)
+
+
 def look_at_road(shift, log):
     kinds, looker, last_cut = {"openpilot": (comma.Openpilot, comma.load_for_laptop()), "ours": (Ours, lanes.load_for_laptop())}, None, 0
     done, times = 0, collections.deque(maxlen=30)
@@ -236,7 +273,7 @@ def look_at_road(shift, log):
         found = looker.look(taken, frame, shared.speed)
         times.append(time.time())
         seen = {
-            "number": done, "t": taken, "model": looker.name, "shift": shift, "brightness": round(float(frame[::8, ::8].mean()), 1), **found,
+            "number": done, "t": taken, "model": looker.name, "shift": shift, "brightness": round(float(frame[::8, ::8].mean()), 1), "road": round(float(frame[ROAD].mean()), 1), **found,
             "delay": round(time.time() - taken, 3), "rate": round((len(times) - 1) / (times[-1] - times[0]), 1) if len(times) > 1 else 0,
         }
         if log:
@@ -402,6 +439,8 @@ def control(args, parts, name):
             if shared.error or shared.again is not None:
                 failed = bool(shared.error)
                 return
+            while shared.notes:
+                say(shared.notes.popleft())
             if adapter:
                 for msg_id, data in adapter.read(0):
                     car.update(msg_id, bytes.fromhex(data), now)
@@ -556,6 +595,8 @@ if __name__ == "__main__":
                 (DATA / f"drive_{name}.aim.json").write_text(Path(args.aim).read_text())   # for playing this drive later
             guarded(lambda: play_video(args.video, source.get("parts") or [[0, float("inf")]]) if args.video else watch_camera(command))
             guarded(lambda: look_at_road(args.shift, lane_log))
+            if not args.video:
+                guarded(watch_exposure)
         control(args, parts, name)
     except KeyboardInterrupt:
         stop_camera()

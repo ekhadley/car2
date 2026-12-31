@@ -85,7 +85,7 @@ The two wrong ones, at 4:32 and 17:26, are where the right edge leads away at a 
 
 ## Known problems
 
-- **Auto exposure gets stuck at its darkest value.** The first drive is dark and purple from 11 to 29 minutes. Resetting it by hand works: `v4l2-ctl -c auto_exposure=1`, set `exposure_time_absolute`, then `auto_exposure=3`. The cause is unknown. The dashboard warns when the picture is very dark.
+- **Auto exposure gets stuck at its darkest value.** The first drive is dark and purple from 11 to 29 minutes. On 2026-12-31 it happened within 12 seconds of a U-turn, probably when the camera faced the low sun. After a reset it can also stop at a value that is too bright. `drive.py` watches the brightness of the road, and after half a second sets a better exposure and gives it back to the camera (`watch_exposure`). At night it leaves the camera alone. By hand: `v4l2-ctl -c auto_exposure=1`, set `exposure_time_absolute`, then `auto_exposure=3`.
 - **Rain:** in samples of the wet drive of 2026-12-23, 13:27, the lane was trusted in about 20% of the frames, against 85% that morning.
 - **Slow to switch on:** one bad frame restarts the half-second wait.
 - **One-line mode is the riskiest part.** Where the road widens at a side road, it can follow the edge that leads away: more than 30 cm off at 4:32 and 17:26 of the first drive. Stopping sooner when the lines disagree was tried: it doubled to quadrupled the dropouts and did not reliably prevent these.

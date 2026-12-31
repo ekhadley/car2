@@ -108,6 +108,14 @@ def test_the_place_in_the_lane_is_learned_from_the_driver():
     assert (place.aim, place.bend) == before   # not with one line, and not when slow
 
 
+def test_a_stuck_exposure_is_corrected():
+    assert drive.better_exposure(120, 12) is None
+    assert drive.better_exposure(10, 330) is None   # night
+    assert 15 < drive.better_exposure(28, 3) < 30   # as it was stuck on 2026-12-31
+    assert 10 < drive.better_exposure(173, 26) < 20
+    assert drive.better_exposure(250, 3) == 3 and drive.better_exposure(1, 100) == drive.LONG_EXPOSURE
+
+
 def camera_sends(*jpegs):
     """What drive.py makes of these pictures from ffmpeg."""
     stream = b"".join(b"--ffmpeg\r\nContent-type: image/jpeg\r\nContent-length: %d\r\n\r\n%s\r\n" % (len(jpeg), jpeg) for jpeg in jpegs)
