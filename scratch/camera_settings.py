@@ -44,7 +44,7 @@ def watch(camera, size, rate, seconds):
             jpeg = ffmpeg.stdout.read(length)
             found.append((time.monotonic(), length))
             last = jpeg or last
-    ffmpeg.terminate()
+    ffmpeg.kill()   # asked to end politely, it would wait forever for somebody to read its last pictures
     ffmpeg.wait()
     assert last, "no pictures came. Is drive.py still running?"
     return np.array(found, float), last
