@@ -11,7 +11,15 @@ Status on 2026-12-31: **everything is connected in one program, `drive.py`. On 2
 
 ## Driving
 
-From Tav: `python tools/gale.py start` brings the committed code to Gale, starts everything there and says what is wrong, if anything. `status`, `stop`, `fetch` (copies the recordings) and `flash` (installs the ESP's program) work the same way. On Gale itself, `.venv/bin/python live/start.py` starts what is there. The page is http://localhost:7441, and it also opens on the phone over Tailscale. The docstring of `drive.py` has the options.
+**Plug the hub's USB-C cable into Gale. Its lid can stay closed.** That wakes Gale and starts everything (`plug.py`), and a voice says how it is: waiting for the engine, ready, or what is missing. When the engine is on, the car stands still and nobody pushes the wheel with more than 1 Nm, it switches pass-through on. Setting cruise control then starts the lane keeping. Unplugging the parked car ends everything, and Gale sleeps.
+
+- **Gale has to be asleep, not shut down.** Plugging something in doesn't turn it on.
+- **When the cable comes out while driving** and goes back in, everything comes back, also while the car moves (Ethan's choice). It steers again after cruise control is set again. The relays have not been switched on in the moving car yet.
+- **It sets Gale's volume to 100%** while the cable is plugged in, so that the warnings can be heard, and puts it back afterwards.
+- **Video** can be switched off on the dashboard, from the next start on. It is about 31 GB per hour. The other recordings are about 0.3 GB per hour and go on, and so does the learning.
+- **Setting this up:** `python tools/gale.py install`, and then the command that it prints, which needs Gale's password.
+
+**For testing, from Tav:** `python tools/gale.py start` brings the committed code to Gale, starts everything there and says what is wrong, if anything. `bring` (only copies the code), `status`, `stop`, `fetch` (copies the recordings) and `flash` (installs the ESP's program) work the same way. On Gale itself, `.venv/bin/python live/start.py` starts what is there. The page is http://localhost:7441, and it also opens on the phone over Tailscale. The docstring of `drive.py` has the options.
 
 `start` also keeps Gale awake with the lid closed. `recorder.py` runs next to `drive.py` and records lost USB connections, the network, sleep and the battery. When a device drops out it plays two low tones, and if the car stands still it also sends a message to the phone. **Run `tools/gale.py stop` after a drive, or Gale stays awake and empties its battery.**
 
@@ -36,6 +44,7 @@ From Tav: `python tools/gale.py start` brings the committed code to Gale, starts
 | `wheel.py` | turns a wanted angle into a push |
 | `car.py`, `can_adapter.py` | read the car's messages |
 | `esp_link.py`, `firmware/esp/` | the ESP and its program |
+| `plug.py`, `voice/`, `car-plug.service`, `90-car.rules` | start it when the cable is plugged in, look after it, and say how it is |
 | `start.py`, `recorder.py` | start it all on Gale, and record what goes on around it |
 | `recordings.py` | finds the recorded drives that can be played |
 | `fake_car.py`, `test_drive.py` | the pretend car, and tests of the whole program with it, including failures |

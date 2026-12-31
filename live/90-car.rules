@@ -1,0 +1,8 @@
+# For Gale, in /etc/udev/rules.d/. tools/gale.py install says how to put it there.
+# Plugging something in wakes it, also with the lid closed.
+ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="1d6b", ATTR{power/wakeup}="enabled"
+# One of the car's devices starts car-plug.service: the camera, the ESP, the CAN adapter, and the CAN adapter in its bootloader.
+ACTION!="remove", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="046d", ATTR{idProduct}=="0894", TAG+="systemd", ENV{SYSTEMD_USER_WANTS}="car-plug.service"
+ACTION!="remove", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="10c4", ATTR{idProduct}=="ea60", TAG+="systemd", ENV{SYSTEMD_USER_WANTS}="car-plug.service"
+ACTION!="remove", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="16d0", ATTR{idProduct}=="117e", TAG+="systemd", ENV{SYSTEMD_USER_WANTS}="car-plug.service"
+ACTION!="remove", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="0483", ATTR{idProduct}=="df11", TAG+="systemd", ENV{SYSTEMD_USER_WANTS}="car-plug.service"

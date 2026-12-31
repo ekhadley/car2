@@ -16,7 +16,7 @@ An error in any part ends the push and stays on the dashboard until "Start again
 Threads: the main one reads the car and the ESP and decides, 50 times a second (pilot.py). One reads the camera, one looks at the road, and the dashboard has its own.
 
 It writes to data/:
-    drive_DATE.mkv             the camera's own pictures
+    drive_DATE.mkv             the camera's own pictures, unless that is switched off on the dashboard. About 31 GB per hour, and the rest together 0.3 GB
     can_DATE.log               every message from the car, as canlog.py writes them
     drive_DATE.control.csv     one line per decision, 50 per second
     drive_DATE.settings.jsonl  the version of the code and the settings of wheel.py, at the start and after each change. tools/bench.py replays the tests with them
@@ -52,6 +52,7 @@ from can_adapter import Adapter
 from car import Car
 from esp_link import JUMP, RESETS, Esp
 from pilot import Pilot
+from recorder import unplugged
 
 HERE = Path(__file__).parent
 PROJECT = HERE.parent
@@ -59,6 +60,7 @@ DATA = PROJECT / "data"
 PORT = 7441
 PERIOD = 0.02
 LEARNED = DATA / "learned.json"
+NO_FILM = DATA / "no_film"   # while this file is there, drives are recorded without the camera's pictures. The dashboard makes and removes it
 SAVE_EVERY = 5        # seconds
 BEHIND_TIME = 20      # seconds over which it looks at how far off the wheel is
 BEHIND = 1.5          # degrees off on average in that time: it says so. It was 0.4 in the first lane following. A guess
@@ -121,7 +123,7 @@ def camera_command(args, name):
     for control in ("focus_automatic_continuous=0", "focus_absolute=0,exposure_dynamic_framerate=0"):
         subprocess.run(["v4l2-ctl", "-d", camera, "-c", control], check=True)
     command = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-use_wallclock_as_timestamps", "1", "-f", "v4l2", "-input_format", "mjpeg", "-framerate", "30", "-video_size", "1280x720", "-i", str(camera), "-c", "copy", "-flush_packets", "1", "-f", "mpjpeg", "-"]
-    if args.record:
+    if args.film:
         command = ["systemd-inhibit", "--what=idle", "--who=drive.py", "--why=recording", *command, "-c", "copy", str(DATA / f"drive_{name}.mkv")]
     return command
 
@@ -304,7 +306,7 @@ class Dashboard(BaseHTTPRequestHandler):
             if path == "/":
                 self.reply((HERE / "dashboard.html").read_bytes(), "text/html; charset=utf-8")
             elif path == "/state":
-                self.reply(json.dumps(shared.state | {"error": shared.error, "model": shared.model, "source": source | shared.video | {"position": round(shared.position, 2)}}).encode(), "application/json")
+                self.reply(json.dumps(shared.state | {"error": shared.error, "model": shared.model, "film": not NO_FILM.exists(), "source": source | shared.video | {"position": round(shared.position, 2)}}).encode(), "application/json")
             elif path == "/picture.jpg":   # the newest one after number `query`. It waits up to a second for it
                 with shared.news:
                     shared.news.wait_for(lambda: shared.picture[0] > int(query or 0), timeout=1)
@@ -332,6 +334,8 @@ class Dashboard(BaseHTTPRequestHandler):
                 return self.send_error(409, "it is following the lane")
             assert body["model"] in ("openpilot", "ours")
             shared.model = body["model"]
+        elif self.path == "/film":       # {"on": true or false}, from the next start
+            NO_FILM.unlink(missing_ok=True) if body["on"] else NO_FILM.touch()
         elif self.path == "/video":      # {"at": seconds} or {"paused": true or false}
             wish = {"at": shared.position, "paused": shared.video["paused"]} | body
             wish["at"] = recordings.playable(source["parts"], wish["at"])
@@ -535,7 +539,7 @@ def control(args, parts, name):
             if now - shown > 0.045:   # the dashboard asks about 20 times a second
                 shown = now
                 shared.state = row | {
-                    "name": name if args.record else "", "parts": parts, "why": pilot.why, "settings": pilot.settings | {"offset": shared.offset}, "most": round(float(steer.most_angle(shared.speed)), 1), "behind": round(behind, 2),
+                    "name": name if args.record else "", "filming": args.film, "parts": parts, "why": pilot.why, "settings": pilot.settings | {"offset": shared.offset}, "most": round(float(steer.most_angle(shared.speed)), 1), "behind": round(behind, 2),
                     "picture": seen, "rows": ROWS.tolist(), "shift": args.shift, "steering": {"horizon": track.HORIZON, "focal": track.FOCAL, "height": track.HEIGHT, "distance": steer.look_ahead(shared.speed), "degrees_per_curvature": float(steer.wheel_angle(1, shared.speed))},
                     "missing": car.missing(now) if adapter else [], "warning": car.warning if "394" in has else None, "cruise": car.cruise if adapter else None,
                     "longest": round(longest * 1000), "lost": esp.sent - esp.answered - 1 if esp else None, "garbled": esp.garbled if esp else None, "readings_lost": esp.lost if esp else None, "events": list(events),
@@ -578,6 +582,7 @@ if __name__ == "__main__":
         pretend(args)
         source |= {"length": recordings.length(args.video), "parts": recordings.parts(Path(args.video))}
         args.at = recordings.playable(source["parts"], args.at)
+    args.film = args.record and not NO_FILM.exists()
     shared.video = {"at": args.at, "paused": False}
     parts = args.only.split(",")
     assert set(parts) <= {"camera", "car", "esp"} and ("esp" not in parts or "car" in parts), "esp needs car"
@@ -591,7 +596,7 @@ if __name__ == "__main__":
         if "camera" in parts:
             command = None if args.video else camera_command(args, name)
             lane_log = open(DATA / f"drive_{name}.lanes.jsonl", "w") if args.record else None
-            if args.record:
+            if args.film:
                 (DATA / f"drive_{name}.aim.json").write_text(Path(args.aim).read_text())   # for playing this drive later
             guarded(lambda: play_video(args.video, source.get("parts") or [[0, float("inf")]]) if args.video else watch_camera(command))
             guarded(lambda: look_at_road(args.shift, lane_log))
@@ -605,7 +610,9 @@ if __name__ == "__main__":
         shared.error = shared.error or traceback.format_exc()
     if shared.error:
         print(shared.error, flush=True)
-        play("error", args)
+        time.sleep(0 if shared.state.get("speed") else 0.5)   # the devices don't go away all at once
+        if shared.state.get("speed") or not unplugged():   # not when somebody unplugged the parked car
+            play("error", args)
     while shared.again is None:   # keep the dashboard up, with the error on it
         time.sleep(0.05)
     if shared.last_log:

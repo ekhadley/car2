@@ -2,13 +2,15 @@
 
     python live/start.py [OPTIONS OF drive.py]
     python live/start.py --status       only say how it is
-    python live/start.py --stop         end all three
+    python live/start.py --stop         end everything
     python live/start.py --flash        end drive.py and install the ESP's program
 
 It refuses while the car moves or the program steers, because a restart switches the relays off for a few seconds.
 Everything runs as systemd units, so it outlives the connection and the terminal: car-drive, car-recorder, and car-awake, which keeps Gale awake with its lid closed. After --stop, Gale sleeps when its lid is closed.
+Without options, and with a device of the car plugged in, it also starts car-plug (plug.py), which looks after them until the cable is unplugged. car-plug starts by itself when the cable is plugged in, so in the car none of this is needed.
 Afterwards it switches pass-through on if the car's engine is on, it stands still and nobody holds the wheel. Without the car it stays off.
 """
+import glob
 import json
 import subprocess
 import sys
@@ -18,6 +20,13 @@ from pathlib import Path
 
 PROJECT = Path(__file__).parent.parent
 ADDRESS = "http://localhost:7441"
+PYTHON = PROJECT / ".venv/bin/python"
+LINKS = {"camera": "/dev/v4l/by-id/*1080P_Pro_Stream*index0", "ESP": "/dev/serial/by-id/*CP2102*", "CAN adapter": "/dev/serial/by-id/*CANable2*"}   # as drive.py finds them
+
+
+def devices():
+    """Which of the car's devices are ready to be opened."""
+    return {name for name, link in LINKS.items() if glob.glob(link)}
 
 
 def state():
@@ -53,6 +62,26 @@ def stop_drive():
     while systemctl("is-active", "car-drive").stdout.strip() in ("active", "deactivating") and time.monotonic() < end:
         time.sleep(0.2)
     systemctl("stop", "car-drive")
+
+
+def keep_awake():
+    if systemctl("is-active", "car-awake").stdout.strip() != "active":
+        unit("car-awake", "systemd-inhibit", "--what=sleep:idle:handle-lid-switch", "--who=start.py", "--why=in the car", "sleep", "infinity")
+
+
+def start_recorder():
+    systemctl("stop", "car-recorder")
+    unit("car-recorder", "-p", "Restart=always", "-p", "RestartSec=2", PYTHON, "-u", "live/recorder.py")
+
+
+def start_drive(options):
+    stop_drive()
+    unit("car-drive", PYTHON, "-u", "live/drive.py", *options)
+
+
+def stop_rest():
+    systemctl("stop", "car-recorder", "car-awake")
+    systemctl("reset-failed", "car-drive")
 
 
 def problems(s, parts):
@@ -94,20 +123,17 @@ if __name__ == "__main__":
     parts = options[options.index("--only") + 1].split(",") if "--only" in options else ["camera", "car", "esp"]
     if reason := busy(state()):
         sys.exit(f"left as it is: {reason}")
+    systemctl("stop", "car-plug")   # or it would start drive.py again
     if options == ["--stop"]:
         stop_drive()
-        systemctl("stop", "car-recorder", "car-awake")
-        systemctl("reset-failed", "car-drive")
+        stop_rest()
         sys.exit()
-    python = PROJECT / ".venv/bin/python"
-    if systemctl("is-active", "car-awake").stdout.strip() != "active":
-        unit("car-awake", "systemd-inhibit", "--what=sleep:idle:handle-lid-switch", "--who=start.py", "--why=in the car", "sleep", "infinity")
-    systemctl("stop", "car-recorder")
-    unit("car-recorder", "-p", "Restart=always", "-p", "RestartSec=2", python, "-u", "live/recorder.py")
-    stop_drive()
+    keep_awake()
+    start_recorder()
     if options == ["--flash"]:
+        stop_drive()
         sys.exit(subprocess.run(["uvx", "--offline", "--python", "3.13", "platformio", "run", "-t", "upload"], cwd=PROJECT / "firmware/esp").returncode)
-    unit("car-drive", python, "-u", "live/drive.py", *options)
+    start_drive(options)
     end = time.monotonic() + 15
     while problems(s := state(), parts) and time.monotonic() < end and not (s and s["error"]):
         time.sleep(0.3)
@@ -115,4 +141,6 @@ if __name__ == "__main__":
         urllib.request.urlopen(urllib.request.Request(ADDRESS + "/set", b'{"mode": "pass"}', {"Content-Type": "application/json"}), timeout=2)
         time.sleep(0.8)
         s = state()
+    if not options and devices():
+        subprocess.run(["systemctl", "--user", "start", "car-plug"], check=True)
     sys.exit(say(s, parts))

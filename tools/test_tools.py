@@ -7,6 +7,8 @@ import numpy as np
 import bench
 import drive
 import logs
+import plug
+import start
 import steer
 import wheel
 from recorder import Events
@@ -78,6 +80,65 @@ def test_problems_are_named():
     assert problems(None, []) == ["drive.py does not answer"]
     assert problems({"error": "", "source": {"test": ""}}, ["car", "esp"]) == ["drive.py is still starting"]
     assert len(problems(state | {"missing": ["025"], "warning": True, "picture": {}, "esp": "fault"}, ["camera"])) == 4
+
+
+ALL = set(start.LINKS)
+RUNS = {"error": "", "source": {"test": ""}, "mode": "off", "why": "", "missing": [], "warning": False, "esp": "off", "speed": 0.0, "hands": 0.1, "picture": {"rate": 20.0}}
+PASSES = RUNS | {"mode": "pass", "esp": "pass"}
+
+
+def plugged(*steps):
+    """What plug.py does and says when these things are so, each (seconds since the step before, devices, what drive.py shows)."""
+    p, now, found = plug.Plug(), 1000.0, []
+    for seconds, here, s in steps:
+        now += seconds
+        found.append(p.step(now, here, False, s))
+    return found
+
+
+def test_plugging_in_starts_it_and_waits_for_the_engine():
+    off = RUNS | {"missing": ["025"], "speed": None, "hands": None}
+    assert plugged((0, {"camera"}, None), (1, ALL, None), (1, ALL, None), (2, ALL, off), (600, ALL, off), (1, ALL, RUNS), (0.3, ALL, RUNS), (1, ALL, PASSES)) == \
+        [(None, "ESP"), ("start", None), (None, None), (None, "engine"), (None, "engine"), ("pass", None), (None, None), (None, "ready")]
+
+
+def test_it_switches_on_only_with_a_calm_wheel_and_first_at_a_standstill():
+    assert plugged((0, ALL, RUNS | {"speed": 5.0})) == [(None, "standstill")]
+    assert plugged((0, ALL, RUNS | {"hands": 1.5})) == [(None, None)]
+    assert plugged((0, ALL, RUNS | {"warning": True})) == [(None, "fault")]
+
+
+def test_a_dropout_while_driving_brings_everything_back_while_moving():
+    moving, failed = PASSES | {"speed": 25.0}, PASSES | {"speed": 25.0, "error": "the camera stopped"}
+    again = RUNS | {"speed": 25.0}
+    assert plugged((0, ALL, moving), (1, set(), failed), (60, set(), failed), (1, ALL, failed), (2, ALL, None), (1, ALL, again | {"hands": 1.5}), (1, ALL, again), (1, ALL, moving)) == \
+        [(None, "ready"), (None, "unplugged"), (None, "unplugged"), ("start", None), (None, None), (None, None), ("pass", None), (None, "ready")]
+
+
+def test_unplugging_the_parked_car_ends_it():
+    failed = PASSES | {"error": "write failed"}
+    assert plugged((0, ALL, PASSES), (1, set(), failed), (plug.GONE_PARKED - 1, set(), failed), (2, set(), failed)) == [(None, "ready"), (None, None), (None, None), ("end", None)]
+    assert plugged((0, ALL, PASSES), (1, set(), failed), (2, ALL, failed))[-1] == ("start", None)   # plugged in again at once
+    assert plugged((0, ALL, PASSES | {"speed": 20.0}), (1, set(), None), (plug.GONE_MOVING + 1, set(), None))[-1] == ("end", None)
+
+
+def test_switched_off_by_hand_or_by_a_fault_stays_off_until_the_car_was_off():
+    for why, how in (("", "switched off"), ("the car reports a steering fault: 0x394 is 00", "fault")):
+        off = RUNS | {"why": why}
+        assert plugged((0, ALL, PASSES), (1, ALL, off), (60, ALL, off), (1, ALL, None), (1, ALL, off | {"why": ""}), (60, ALL, off | {"missing": ["025"]}), (60, ALL, off)) == \
+            [(None, "ready"), (None, how), (None, how), (None, None), (None, "switched off"), (None, "engine off"), ("pass", None)]
+    assert plugged((0, ALL, PASSES), (1, ALL, RUNS | {"why": "the ESP restarted by itself"}))[-1] == ("pass", None)
+
+
+def test_it_says_when_it_keeps_failing_and_leaves_a_recorded_drive_alone():
+    failed = RUNS | {"error": "the ESP does not answer"}
+    found = plugged(*[(plug.RETRY + 1, ALL, failed)] * 6, (1, ALL, failed))
+    assert found[:6] == [("start", None)] * 6 and found[6] == (None, "failing")
+    assert plugged((0, ALL, failed | {"source": {"test": "drive_x"}})) == [(None, None)]
+
+
+def test_every_sentence_has_its_sound():
+    assert {path.stem for path in plug.VOICE.glob("*.wav")} == {name.replace(" ", "_") for name in plug.PHRASES}
 
 
 def test_the_wheel_learns_what_a_heavier_wheel_needs():

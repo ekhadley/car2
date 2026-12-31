@@ -82,7 +82,8 @@ summary { color: var(--dim); font-size: 13px; cursor: pointer; }
         </div>
     </div>
     <div id="side">
-        <div class="panel"><h2>Source</h2><select id="source"></select><div class="key" id="source-note"></div><h2 id="model-title">What looks at the road</h2><select id="model"><option value="openpilot">openpilot's driving model</option><option value="ours">Our lane network</option></select></div>
+        <div class="panel"><h2>Source</h2><select id="source"></select><div class="key" id="source-note"></div><h2 id="model-title">What looks at the road</h2><select id="model"><option value="openpilot">openpilot's driving model</option><option value="ours">Our lane network</option></select>
+            <div class="row" id="film"><span>Record the video <span class="key" id="film-note"></span></span><button data-film="on">on</button><button data-film="off">off</button></div></div>
         <div class="panel" id="controls">
             <div id="modes"><button data-mode="off">Off</button><button data-mode="pass">Pass through</button><button data-mode="lane">Follow lane</button></div>
             <div class="row"><span>When you steer</span><button data-hands="fade">it gives way</button><button data-hands="stop">it stops</button></div>
@@ -117,6 +118,7 @@ for (const b of document.querySelectorAll("[data-hands]")) b.onclick = () => set
 for (const b of document.querySelectorAll("[data-brake]")) b.onclick = () => set({ brake: b.dataset.brake })
 for (const b of document.querySelectorAll("[data-break]")) b.onclick = () => set({ break: b.dataset.break })
 for (const b of document.querySelectorAll("[data-test]")) b.onclick = () => { const input = $(b.dataset.test); if (input.reportValidity()) set({ [b.dataset.test]: +input.value, mode: b.dataset.test }) }
+for (const b of document.querySelectorAll("[data-film]")) b.onclick = () => post("/film", { on: b.dataset.film === "on" })
 $("offset").onchange = e => set({ offset: +e.target.value })
 $("source").onchange = async e => {
     e.target.blur()
@@ -342,8 +344,11 @@ function show() {
     $("gear").textContent = now.gear ?? "–"
     $("pedal").textContent = now.brake === null ? "–" : now.brake ? "on" : "off"
     $("blinker").textContent = { left: "◀", right: "▶" }[now.blinker] ?? "–"
-    $("recording").textContent = source.test ? "–" : now.name ? "yes" : "no"
+    $("recording").textContent = source.test ? "–" : now.filming ? "yes" : now.name ? "no video" : "no"
     $("recording").className = now.name || source.test ? "" : "bad"
+    $("film").hidden = !!source.test
+    for (const b of document.querySelectorAll("[data-film]")) b.classList.toggle("on", (b.dataset.film === "on") === now.film)
+    $("film-note").textContent = now.film === now.filming ? "" : "from the next start"
     $("model").value = model
     $("model").disabled = now.mode === "lane"
     $("place-line").textContent = model === "openpilot" ? "the middle of the lane" : "where it aims"

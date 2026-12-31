@@ -1,6 +1,8 @@
 """Bring the newest code to Gale and run it there, from Tav:
 
     python tools/gale.py start [OPTIONS OF drive.py]     copy the committed code, check it, start drive.py again, and say whether it is healthy
+    python tools/gale.py bring                           only copy the committed code. For when the car isn't connected
+    python tools/gale.py install                         copy the code, and set Gale up to start by itself when the car's cable is plugged in
     python tools/gale.py status                          what runs there now, and what the recorder saw in the last 10 minutes
     python tools/gale.py flash                           install the ESP's program too, then start. Only with the car standing still. It leaves the steering stock meanwhile
     python tools/gale.py fetch [DATE]                    copy the recordings of that day (today) to data/
@@ -90,13 +92,21 @@ if __name__ == "__main__":
     if what == "start":
         bring_code()
         sys.exit(start(options))
+    elif what == "bring":
+        bring_code()
+    elif what == "install":
+        bring_code()
+        code, text = gale("systemctl --user link $PWD/live/car-plug.service && systemctl --user daemon-reload && systemctl --user cat car-plug")
+        assert code == 0, text
+        print("car-plug is installed. The rest needs the password. Run this on Tav:\n")
+        print(f'/usr/bin/ssh -t gale "sudo sh -c \'cp /home/ek/{FOLDER}/live/90-car.rules /etc/udev/rules.d/ && udevadm control --reload && udevadm trigger --action=add --subsystem-match=usb\'"')
     elif what == "flash":
         bring_code()
         code = run_unit("car-flash", ".venv/bin/python -u live/start.py --flash")
         sys.exit(code or start(options))
     elif what == "status":
         print(gale("""git log -1 --format='code: %h, %s'
-for u in car-drive car-recorder car-awake; do echo "$u: $(systemctl --user is-active $u)"; done
+for u in car-plug car-drive car-recorder car-awake; do echo "$u: $(systemctl --user is-active $u)"; done
 .venv/bin/python live/start.py --status
 echo "last 10 minutes:"; .venv/bin/python live/recorder.py --last 10""")[1])
     elif what == "fetch":

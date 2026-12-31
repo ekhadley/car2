@@ -4,7 +4,7 @@
     python live/recorder.py --last 10      print the events of the last 10 minutes
 
 It writes data/health_DATE.jsonl, with one event per line: {"t": unix time, "kind": usb, sleep, network, program, power or car, "text": what happened}. Every 5 seconds comes a line of the kind "sample", with the battery, the network, the temperature and what drive.py says about its connections. tools/report.py puts them on the same clock as a drive.
-While drive.py runs, two low tones say that a camera, ESP or CAN adapter dropped out, or that drive.py ended by itself. When the car stands still, that also goes to the phone, through Camp on Tav.
+While drive.py runs, two low tones say that a camera, ESP or CAN adapter dropped out, or that drive.py ended by itself. When the car stands still, that also goes to the phone, through Camp on Tav. When all three devices go away while the car stands still, somebody unplugged the cable, and it says nothing.
 """
 import json
 import re
@@ -67,6 +67,11 @@ def connected():
     return ports
 
 
+def unplugged():
+    """Whether none of the car's devices is there."""
+    return not set(connected().values()) & set(DEVICES.values())
+
+
 def drive_state():
     """What drive.py shows on its dashboard, or None when it doesn't run."""
     try:
@@ -99,6 +104,10 @@ class Recorder:
             self.file.write(json.dumps({"t": round(t, 3), "kind": kind, **what}) + "\n")
 
     def alert(self, text):
+        if self.speed == 0:
+            time.sleep(1)   # the devices don't go away all at once
+            if unplugged():
+                return
         subprocess.Popen(["pw-play", "/tmp/recorder_alert.wav"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if self.speed == 0 and time.monotonic() - self.phoned > PHONE_PAUSE:
             self.phoned = time.monotonic()

@@ -1,0 +1,10 @@
+# For Gale, as a user unit. tools/gale.py install puts it there. 90-car.rules starts it.
+[Unit]
+Description=Looks after the car's programs while its USB cable is plugged in
+
+[Service]
+WorkingDirectory=%h/wgmn/car
+ExecStart=%h/wgmn/car/.venv/bin/python -u live/plug.py
+KillSignal=SIGINT
+Restart=on-failure
+RestartSec=2
