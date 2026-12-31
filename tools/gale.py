@@ -8,6 +8,7 @@
 
 What changes something runs on Gale as a systemd unit, so a lost connection doesn't interrupt it. This asks again until Gale answers, for up to 2 minutes.
 """
+import re
 import subprocess
 import sys
 import time
@@ -36,13 +37,21 @@ def git(*words):
     return subprocess.run(["git", *words], cwd=PROJECT, capture_output=True, text=True, check=True).stdout.strip()
 
 
+def changes_there():
+    """What git sees as changed on Gale, without the camera's aim that drive.py writes next to each recording."""
+    code, text = gale("git status --porcelain")
+    assert code == 0, text
+    return "\n".join(line for line in text.splitlines() if not re.fullmatch(r"\?\? data/drive_[\d_-]+\.aim\.json", line))
+
+
 def bring_code():
     changed = "\n".join(line for line in git("status", "--porcelain").splitlines() if not line.startswith("?? scratch/"))   # nothing in the car uses a new experiment
     if changed:
         sys.exit(f"commit first, so that it is known what runs in the car:\n{changed}")
     head = git("rev-parse", "HEAD")
-    code, text = gale("git config receive.denyCurrentBranch updateInstead && git status --porcelain")   # a push then also updates the files there
-    if code or text:
+    code, text = gale("git config receive.denyCurrentBranch updateInstead")   # a push then also updates the files there
+    assert code == 0, text
+    if text := changes_there():
         sys.exit(f"Gale has changes of its own in {FOLDER}. Look at them first:\n{text}")
     end = time.monotonic() + PATIENCE
     while (push := subprocess.run(["git", "push", "--quiet", f"gale:{FOLDER}", "HEAD:main"], cwd=PROJECT, capture_output=True, text=True, env={"GIT_SSH_COMMAND": " ".join(SSH), "PATH": "/usr/bin", "HOME": str(Path.home())})).returncode:
@@ -50,7 +59,7 @@ def bring_code():
             sys.exit(f"could not bring the code to Gale:\n{push.stderr}")
         print("the push failed, trying again:", push.stderr.strip().splitlines()[-1])
         time.sleep(3)
-    code, there = gale("git status --porcelain; git rev-parse HEAD")
+    there = changes_there() + gale("git rev-parse HEAD")[1]
     assert there == head, f"Gale has {there} after the push, and Tav has {head}"
     print(f"Gale has the code of {git('log', '-1', '--format=%h, %s')}")
 
