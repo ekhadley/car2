@@ -586,6 +586,19 @@ From the tests above, with the model in `tools/bench.py`. An agent's analysis, n
 
 **Gale slept during the restart at 10:46.** Only `drive.py` kept it awake with the lid closed, so ending it to restart it suspended Gale in the same second, until the lid was opened 90 s later. `start.py` now holds Gale awake with a unit of its own, `car-awake`.
 
+### First lane following on a road, 2026-12-31
+
+`data/*_2026-12-31_15-36-11*`, with openpilot's model, started and ended with cruise control. 48 s at 33 to 43 mph and 172 s at 54 to 57 mph. No steering fault, and the driver didn't step in. Ethan felt safe. He noticed a little weaving, and that it was slightly closer to the left line than he likes.
+
+- **The wheel came 0.7 to 0.8 s after the wanted angle.** At 55 mph the car swayed about every 5.5 s, with a standard deviation of 0.14 m, and the wheel by about 1 degree each way. The push stayed under 2.2 Nm.
+- **Why:** the gains were from 10 to 17 mph. At 55 mph the wheel pulls back to the center much harder, about 0.13 of help per degree (1 s averages, r² only 0.23), and the wheel stood still 92% of the time until the push had grown enough. The model of `tools/bench.py` with that pull and a friction of 0.17 to 0.25 came late by 0.70 to 1.14 s, and the car by 0.82.
+- **Place in the lane:** 0.28 m right of the middle (median, at the camera) at 55 mph. Ethan's own driving had the same median, but that was only 16 s.
+- **The camera sent an empty picture about 45 times a minute.** They are left out. The cause is unknown.
+
+**What it learns since then** (`Learned` in `wheel.py`, `Place` in `steer.py`): when the wheel stays behind the wanted angle, the parts of the push that should have moved it grow: the pull toward the center at that speed, the friction and the steady pull. That needs no test movements. On the model at 56 mph, starting from zero, the wheel came 0.10 to 0.18 s late after 2 to 3 minutes in place of 0.92 to 1.14 s, with a friction of 0.12 to 0.17 (`tools/learning.py`). With the camera's pictures in the loop the car moved over to its place in about 60 s (`scratch/simulate_learning.py`).
+
+- **Limits:** every learned value has one, and with all of them at the limit the model still followed the lane. The learned friction tends to come out too high, up to its limit, because the wheel is always a little late. The lightest wheel at 22 mph shook by over 1 degree in one of the runs.
+
 ### How openpilot steers and calibrates itself
 
 Read in its source code on 2026-12-31. The links go to the versions that were read. This is about cars that take a torque request, such as the 2016-18 RAV4. Nothing of it is built here.
@@ -759,7 +772,7 @@ What can go wrong, how sure we are, and what avoiding it would cost.
 
 These need road tests, and the answers will change with what we learn.
 
-- **Calibrating itself** (Ethan's idea, 2026-12-31). About 30 seconds of driving would measure torque and how the wheel responds, that would be used for the drive, and it would be updated live when it turns out to be off. The road, the camera's position and the torque sensor can all shift between drives, and the gains found at 12 mph don't have to hold at other speeds. The model in `tools/bench.py` has seven numbers, and these could be what it learns. openpilot learns fewer values, more slowly, and without test movements: see "How openpilot steers and calibrates itself".
+- **Calibrating itself** (Ethan's idea, 2026-12-31). About 30 seconds of driving would measure torque and how the wheel responds, that would be used for the drive, and it would be updated live when it turns out to be off. The road, the camera's position and the torque sensor can all shift between drives, and the gains found at 12 mph don't have to hold at other speeds. The model in `tools/bench.py` has seven numbers, and these could be what it learns. A first version learns three of them, without test movements: see "First lane following on a road". openpilot learns more slowly: see "How openpilot steers and calibrates itself".
 - **Handing over between the driver and the program.** `hold_angle.py` drops its push all at once at 2.5 Nm. That is simple and clear, but gives a small jerk and has to be switched on again. The push could instead fade as the driver pushes and come back afterwards. Then small corrections don't end it, but it is less clear who is steering. Ethan doesn't want every touch of the wheel to switch it off.
 - **The brake.** Switching off at the brake is familiar and always within reach, but it ends lane keeping every time the car slows down. Staying on needs another quick way to switch off. For the first road tests, lane keeping is on while cruise control holds a speed (Ethan's choice), so the brake ends it. When it was switched on at the dashboard, the brake doesn't.
 - **How much force and angle to allow** on the road.

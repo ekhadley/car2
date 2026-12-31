@@ -2,7 +2,7 @@
 
 A webcam finds the lane, and the car's own power steering motor turns the wheel by a few degrees to stay in it. The car is a 2015 RAV4 LE (FWD, built in Japan) and the target is mostly straight roads. The goal is hands-off lane keeping: the driver watches the road, keeps their hands off the wheel, and takes over when needed. The older version, for another car, is `ekhadley/car` on GitHub: yellow color threshold plus PID.
 
-Status on 2026-12-31: **everything is connected in one program, `drive.py`. It turns the wheel of the parked and the slowly rolling car, and has not followed a lane on a road.**
+Status on 2026-12-31: **everything is connected in one program, `drive.py`. On 2026-12-31 it followed a lane on a road for the first time, for 3 minutes and 40 seconds at up to 57 mph, without the driver stepping in.**
 
 - **Seeing the lane** works on recorded video, and live on Gale at about 18 pictures per second.
 - **Steering** works in the parked car: pushes, holding an angle, and the driver taking over. On 2026-12-31 it also held wheel angles at 10 to 17 mph on an empty road. See `notes/power_steering_computer.md`.
@@ -17,10 +17,11 @@ From Tav: `python tools/gale.py start` brings the committed code to Gale, starts
 
 - **Modes:** Off (relays off), Pass through, and Follow lane. Lane following also starts when cruise control starts to hold a speed (SET or RESUME), and ends when that ends (CANCEL, the brake or the main switch). Cruise control only sets above about 25 mph (general knowledge, not tested), so below that it takes the dashboard. Two test modes hold an angle or push with a fixed torque, also while parked.
 - **What it does when you steer or brake** can be switched on the page, because it isn't decided yet: give way and come back, or stop; go on, or wait.
-- **What looks at the road** can be chosen on the page: openpilot's driving model (`comma.py`, the default) or our lane network. The model says how hard the car should be turning, and `steer.py` makes a wheel angle of it. It decides itself where in the lane it drives.
+- **What looks at the road** can be chosen on the page: openpilot's driving model (`comma.py`, the default) or our lane network. The model says how hard the car should be turning, and `steer.py` makes a wheel angle of it. A small correction brings the car to the learned place in the lane.
 - **When openpilot's model is unsure of both lines**, it keeps steering, beeps after 1 second, and gives up after 4.
 - **When our network's lines are bad**, the page shows the points that the network gave in red, says what is wrong (missing, ragged, jumped, or not fitting the other line), and draws the line that it assumes dashed. While steering, it beeps after 1 second without both lines. When it loses the lane, the push fades over 0.7 seconds instead of ending at once, so that the wheel doesn't spring back in a curve. That also means it steers without seeing the lane for up to 1.7 seconds.
 - **In pass-through it still shows the angle that it would steer to**, next to the real one. That compares it with the driver without letting it steer.
+- **It learns while driving** and keeps it in `data/learned.json`: how hard the wheel pulls back at each speed, how much it sticks and any steady pull (while it steers, `wheel.py`), and where in the lane you like to be (while you steer on straight road, `steer.py`). The dashboard shows the values and how far the wheel is off on average, and says when that gets too much. The slider for the place in the lane sets it at once. `python tools/learning.py DRIVE` tries the learning on wheel models.
 - **At the desk:** `python live/drive.py --test drive_2026-12-25_09-47-08 --at 440` plays a recorded drive, with a pretend car and ESP. "Source" on the page switches between the recorded drives and the real camera and car, and the bar under the picture pauses and moves the recording. The menu lists the drives in `data/` that have a `DRIVE.aim.json`, which `drive.py` writes with each recording. For any other drive, `calibrate.py --old` writes it. It plays only the parts listed in `data/DRIVE.parts.json`, if there is one. The night drive of 2026-12-30, 17:08:30, is joined from the usable stretches of ten recordings, because the camera's USB connection kept dropping. Its car log is cut to match.
 - **After the camera was moved:** record a few minutes of straight road, then `python live/calibrate.py data/DRIVE.mkv --start S --end S`. When the camera points far from where it did on the first drive, it needs a rough shift too (`--near`, explained in its docstring). In the drive of 2026-12-25 the camera pointed 14 pixels to the side, and the wanted angle was wrong by 2 to 3 degrees until that was corrected.
 - **Afterwards:** `python tools/gale.py fetch`, then `python tools/report.py` for faults, dropouts, tests and plots of the newest drive. After `python video/finish.py data/drive_DATE.mkv`, the viewer shows the drive with the real wheel angle, the pushes and when it was steering.
@@ -114,7 +115,7 @@ The two wrong ones, at 4:32 and 17:26, are where the right edge leads away at a 
 
 The steering hardware has its own list, in `notes/power_steering_computer.md`. On the software side:
 
-1. **Let the steering calibrate itself** (Ethan's idea, see "Open design questions" in the notes). The wheel still sticks and jumps with the present gains in `live/wheel.py`.
+1. **Try the learning on the road** (`live/wheel.py`, `live/steer.py`). It has only run on models of the wheel.
 2. **Record a drive with the new camera mount**, in daylight. The camera is calibrated from the night drive of 2026-12-30, and its USB connection kept dropping there.
 3. **Compare the wanted angle with the driver's** on that drive, then tune: look-ahead time, limits, and whether it weaves.
 4. **How handing over and braking should work:** try both choices on the road.

@@ -69,6 +69,38 @@ class Controller:
         return self.angle, (x, row)
 
 
+PLACE_RATE = 0.02      # m/s^2 of sideways acceleration, for each second that the car is 1 m from its place. With openpilot's model that takes about 15 s to move over, a calculation
+MOST_BEND = 0.2        # m/s^2, the most that this may add
+HABIT_TIME = 90        # seconds of the driver's own steering on straight road in which most of the place is learned anew
+STRAIGHT = 0.0005      # 1/m, less bend than that counts as straight road
+MOST_PLACE = 0.6       # meters from the middle of the lane
+
+
+class Place:
+    """Where in the lane the car should be, for openpilot's model, which otherwise picks its own place. All in meters right of the middle of the lane, where the camera is.
+
+    While the driver steers, it learns where they like to be. While the program steers, it slowly adds a little steering until the car is there.
+    """
+
+    def __init__(self, aim, bend=0.0):
+        self.aim, self.bend, self.t = aim, bend, None
+
+    def update(self, t, seen, speed, who):
+        """seen is what comma.py found in the picture from the time t. who steers: "program", "driver" or ""."""
+        dt = 0 if self.t is None else min(max(t - self.t, 0), 0.2)
+        self.t = t
+        if seen["state"] != "both" or speed < 13:
+            return
+        if who == "program":
+            self.bend = float(np.clip(self.bend + PLACE_RATE * (self.aim - seen["offset"]) * dt, -MOST_BEND, MOST_BEND))
+        elif who == "driver" and abs(seen["curvature"]) < STRAIGHT and abs(seen["offset"]) < MOST_PLACE:
+            self.aim += (seen["offset"] - self.aim) * dt / HABIT_TIME
+
+    def angle(self, speed):
+        """Degrees at the steering wheel to add. Positive is right."""
+        return float(wheel_angle(self.bend / max(speed, 8) ** 2, speed))
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("run", type=Path, help="a cleaned run from track.py")

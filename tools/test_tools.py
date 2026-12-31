@@ -7,6 +7,7 @@ import numpy as np
 import bench
 import drive
 import logs
+import steer
 import wheel
 from recorder import Events
 from start import busy, problems
@@ -77,6 +78,34 @@ def test_problems_are_named():
     assert problems(None, []) == ["drive.py does not answer"]
     assert problems({"error": "", "source": {"test": ""}}, ["car", "esp"]) == ["drive.py is still starting"]
     assert len(problems(state | {"missing": ["025"], "warning": True, "picture": {}, "esp": "fault"}, ["camera"])) == 4
+
+
+def test_the_wheel_learns_what_a_heavier_wheel_needs():
+    p, bias, shake = json.loads(bench.MODEL.read_text())["models"][0]
+    p = np.array(p)
+    p[4] = 0.13   # pulls back to the center as at 55 mph
+    wanted = 1.5 * np.sin(np.arange(6000) * bench.DT * 2 * np.pi / 6)
+    bench.seed(0)
+    controller = wheel.Wheel(3.0, {"spring": [0.0] * 6, "friction": 0.0, "pull": 0.0})
+    angles, _ = bench.drive(wanted, p, bias, 25.0, shake, controller=controller)
+    off = np.abs(angles - wanted)
+    assert off[-1500:].mean() < 0.6 * off[:1500].mean(), (off[:1500].mean(), off[-1500:].mean())
+    again = wheel.Wheel(3.0, json.loads(json.dumps(controller.learned.values())))   # as it is kept in learned.json
+    assert again.learned.values() == controller.learned.values()
+
+
+def test_the_place_in_the_lane_is_learned_from_the_driver():
+    place = steer.Place(0.3)
+    seen = {"state": "both", "offset": 0.1, "curvature": 0.0}
+    for i in range(20 * 300):
+        place.update(i / 20, seen, 25.0, "driver")
+    assert abs(place.aim - 0.1) < 0.02 and place.bend == 0
+    place.update(301.0, seen | {"offset": -0.2}, 25.0, "program")
+    assert place.bend > 0 and place.angle(25.0) > 0   # too far left: it steers to the right
+    before = place.aim, place.bend
+    place.update(301.1, seen | {"state": "left"}, 25.0, "driver")
+    place.update(301.2, seen, 5.0, "driver")
+    assert (place.aim, place.bend) == before   # not with one line, and not when slow
 
 
 def camera_sends(*jpegs):

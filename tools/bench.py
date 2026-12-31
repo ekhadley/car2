@@ -41,8 +41,8 @@ MESSAGE = 0.013           # seconds that the car's torque message is old when it
 MOTOR_LAG = 0.035         # seconds. 30 to 45 fit the help that the car reported in the rolling tests best
 SHAKE_TIME = 0.1          # seconds. An agent's guess
 wheel.ESP_RATE = 15.0     # Nm per second, how fast the push may change, as in core.c. It is kept with the other settings
-SETTINGS = ("KP", "KD", "KI", "KH", "KF", "LEAD", "MAX_RATE", "MAX_ACC", "ESP_RATE")
-RANGES = {"KP": (0.03, 0.4), "KD": (0.0, 0.04), "KI": (0.05, 1.5), "KH": (0.0, 0.06), "KF": (0.0, 0.5), "LEAD": (0.0, 0.08), "MAX_RATE": (15, 40), "MAX_ACC": (30, 200)}
+SETTINGS = ("KP", "KD", "KI", "LEAD", "MAX_RATE", "MAX_ACC", "ESP_RATE")
+RANGES = {"KP": (0.03, 0.4), "KD": (0.0, 0.04), "KI": (0.05, 1.5), "LEAD": (0.0, 0.08), "MAX_RATE": (15, 40), "MAX_ACC": (30, 200)}
 
 
 @njit(cache=True)
@@ -163,9 +163,9 @@ def move(state, asked, p, bias, road, rate, share, pushes, helps):
 HELPS = wheel.motor_help(wheel.PUSHES, 0)
 
 
-def drive(wanted, p, bias, speed, shake, start=0.0, knock=None, code=wheel):
-    """The real controller on the model. code: the module wheel, or an older version of it. wanted: the wanted angle at every decision. Returns the angle and the controller's own moving target."""
-    controller = code.Wheel(3.0)
+def drive(wanted, p, bias, speed, shake, start=0.0, knock=None, code=wheel, controller=None):
+    """The real controller on the model. code: the module wheel, or an older version of it. controller: a Wheel to go on with, which then has what it learned. wanted: the wanted angle at every decision. Returns the angle and the controller's own moving target."""
+    controller = controller or code.Wheel(3.0)
     controller.release(start)
     share = float(np.interp(speed, wheel.HELP_SPEEDS, wheel.HELP))
     state, angles, targets, seen = (start, 0.0, 0.0, 0.0, 0.0, 0.0), [], [], [(start, 0.0)] * 5

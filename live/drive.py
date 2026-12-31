@@ -21,6 +21,7 @@ It writes to data/:
     drive_DATE.control.csv     one line per decision, 50 per second
     drive_DATE.settings.jsonl  the version of the code and the settings of wheel.py, at the start and after each change. tools/bench.py replays the tests with them
     drive_DATE.sensor.txt      every reading of the torque sensor, 1,000 per second, as the ESP sent them after the time when they arrived (esp_link.py reads them)
+    learned.json               what it has learned about the wheel (wheel.py) and the place in the lane (steer.py). It goes on from there at the next start. Delete it to begin anew
     drive_DATE.lanes.jsonl     one line per picture that was looked at. finish.py turns these files into a run for viewer.py
 """
 import argparse
@@ -57,9 +58,13 @@ PROJECT = HERE.parent
 DATA = PROJECT / "data"
 PORT = 7441
 PERIOD = 0.02
+LEARNED = DATA / "learned.json"
+SAVE_EVERY = 5        # seconds
+BEHIND_TIME = 20      # seconds over which it looks at how far off the wheel is
+BEHIND = 1.5          # degrees off on average in that time: it says so. It was 0.4 in the first lane following. A guess
 MOST_EMPTY = 30       # empty pictures in a row, about 1 second, before it gives up on the camera. Claude's guess
 CAR_LOG_AFTER = 20    # seconds for which the car's messages are still recorded after an error. A steering fault shows in 0x394 every 0.3 s
-ADJUSTABLE = ("KP", "KI", "KD", "KH", "KF", "LEAD", "CLOSE", "MAX_RATE", "MAX_ACC")   # of wheel.py, while it runs
+ADJUSTABLE = ("KP", "KI", "KD", "LEAD", "CLOSE", "MAX_RATE", "MAX_ACC")   # of wheel.py, while it runs
 UNCLEAR = 1.0         # seconds after which it warns while steering: with our network without both lines, with openpilot's model unsure of both. Later it has to stop
 MOST_LANE_AGE = 0.4   # seconds since the camera took the picture that the wanted angle comes from. Usual is about 0.1
 ROWS = np.array([round(lanes.VIEW[1] + a * lanes.VIEW[3]) for a in lanes.ROW_ANCHORS[::2]], float)
@@ -367,12 +372,23 @@ def control(args, parts, name):
         if settings:
             settings.write(json.dumps({"t": time.time(), "commit": commit} | {key: getattr(wheel, key) for key in ADJUSTABLE}) + "\n")
 
+    def save_learned():
+        new = LEARNED.with_suffix(".new")
+        new.write_text(json.dumps({"wheel": pilot.wheel.learned.values(), "aim": round(place.aim, 3), "bend": round(place.bend, 4), "camera": args.shift}))
+        new.replace(LEARNED)   # so that the file is never half written
+
     commit = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
     note_settings()
-    pilot = Pilot("pass" if esp and esp.status.mode == "pass" else "off")
+    known = json.loads(LEARNED.read_text()) if args.record and LEARNED.exists() else {}
+    if known and known["camera"] != args.shift:   # the camera was moved, and with it what is the middle
+        known |= {"aim": shared.offset, "bend": 0.0}
+    pilot = Pilot("pass" if esp and esp.status.mode == "pass" else "off", known.get("wheel"))
+    place = steer.Place(known.get("aim", shared.offset), known.get("bend", 0.0))
+    shared.offset = place.aim
+    placed, saved, behind, behind_said = 0, time.monotonic(), 0.0, False
     if args.record:
         log = csv.writer(open(DATA / f"drive_{name}.control.csv", "w", buffering=1 << 14))
-        log.writerow("time mode state share wanted target angle turning speed asked push hands seen assist esp black white red green slowest brake blinker gear lane_age".split())
+        log.writerow("time mode state share wanted target angle turning speed asked push hands seen assist esp black white red green slowest brake blinker gear lane_age spring friction pull aim bend".split())
     before, last_state, cruise, uptime = time.monotonic(), pilot.state, None, 0
     failed = False
     next_tick, longest, shown, warned, jumped = before, 0.0, 0.0, -1e9, -1e9
@@ -395,7 +411,12 @@ def control(args, parts, name):
                     shared.speed = car.speed
             seen = shared.seen
             age = clock - seen["t"] if seen else 1e9
-            wanted = -seen["steer"] if seen and seen["steer"] is not None and age < MOST_LANE_AGE else None   # steer.py counts right as positive
+            openpilot = bool(seen) and seen["model"] == "openpilot"
+            if openpilot and seen["number"] != placed:
+                placed = seen["number"]
+                place.update(seen["t"], seen, shared.speed, "program" if pilot.mode == "lane" and pilot.share == 1 else "driver" if pilot.mode == "pass" and not car.blinker else "")
+                shared.offset = place.aim
+            wanted = -seen["steer"] - (place.angle(shared.speed) if openpilot else 0) if seen and seen["steer"] is not None and age < MOST_LANE_AGE else None   # steer.py counts right as positive
 
             if esp:
                 for status in esp.read(now):
@@ -426,7 +447,7 @@ def control(args, parts, name):
                             say(f"wheel.{key} = {value}")
                         note_settings()
                     if "offset" in request:
-                        shared.offset = min(0.9, max(-0.9, float(request.pop("offset"))))
+                        shared.offset = place.aim = min(steer.MOST_PLACE, max(-steer.MOST_PLACE, float(request.pop("offset"))))
                     pilot.set(**request)
                 if cruise is not None and "399" in car.data and car.cruise != cruise:
                     say(f"cruise control {'holds a speed' if car.cruise else 'ended'}")
@@ -442,6 +463,14 @@ def control(args, parts, name):
                     if "steering" in (pilot.state, last_state) and pilot.state != "driver" and last_state != "driver":
                         play("steering" if pilot.state == "steering" else "stopped", args)
                     last_state = pilot.state
+                if pilot.mode == "lane" and pilot.share == 1:
+                    behind += (abs(pilot.wheel.target - car.angle) - behind) * dt / BEHIND_TIME
+                    if behind > BEHIND and not behind_said:
+                        say(f"the wheel is {behind:.1f} degrees off on average: what it learned doesn't fit")
+                    behind_said = behind > BEHIND
+                if args.record and shared.speed > 5 and now - saved > SAVE_EVERY:
+                    save_learned()
+                    saved = now
                 if pilot.mode == "lane" and pilot.state == "steering" and (seen["unclear"] or 0) > UNCLEAR:
                     if now - warned > 5:
                         say("the lines are unclear: " + (", ".join(f"{side} {problem}" for side, problem in seen["problems"].items() if problem) or "both"))
@@ -459,13 +488,15 @@ def control(args, parts, name):
                 "esp": s and s.mode, "black": s and s.black, "white": s and s.white, "red": s and s.red, "green": s and s.green, "slowest": s and s.slowest,
                 "brake": car.brake if "224" in has else None, "blinker": car.blinker if adapter else None, "gear": car.gear if "3BC" in has else None,
                 "lane_age": round(age, 3) if seen else None,
+                "spring": round(float(np.interp(shared.speed, wheel.LEARN_SPEEDS, pilot.wheel.learned.spring)), 4), "friction": round(pilot.wheel.learned.friction, 4), "pull": round(pilot.wheel.learned.pull, 4),
+                "aim": round(place.aim, 3), "bend": round(place.bend, 4),
             }
             if log:
                 log.writerow(row.values())
             if now - shown > 0.045:   # the dashboard asks about 20 times a second
                 shown = now
                 shared.state = row | {
-                    "name": name if args.record else "", "parts": parts, "why": pilot.why, "settings": pilot.settings | {"offset": shared.offset}, "most": round(float(steer.most_angle(shared.speed)), 1),
+                    "name": name if args.record else "", "parts": parts, "why": pilot.why, "settings": pilot.settings | {"offset": shared.offset}, "most": round(float(steer.most_angle(shared.speed)), 1), "behind": round(behind, 2),
                     "picture": seen, "rows": ROWS.tolist(), "shift": args.shift, "steering": {"horizon": track.HORIZON, "focal": track.FOCAL, "height": track.HEIGHT, "distance": steer.look_ahead(shared.speed), "degrees_per_curvature": float(steer.wheel_angle(1, shared.speed))},
                     "missing": car.missing(now) if adapter else [], "warning": car.warning if "394" in has else None, "cruise": car.cruise if adapter else None,
                     "longest": round(longest * 1000), "lost": esp.sent - esp.answered - 1 if esp else None, "garbled": esp.garbled if esp else None, "readings_lost": esp.lost if esp else None, "events": list(events),

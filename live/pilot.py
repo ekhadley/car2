@@ -30,7 +30,7 @@ CALM = 1.0               # Nm from the hands: above that it doesn't switch the r
 
 
 class Pilot:
-    def __init__(self, mode="off"):
+    def __init__(self, mode="off", learned=None):
         self.mode = mode
         self.state = mode
         self.why = ""
@@ -38,7 +38,7 @@ class Pilot:
         self.share = 0.0            # 1: the program steers, 0: the driver does
         self.push = 0.0
         self.last_angle = None      # the last one that followed the lane
-        self.wheel = Wheel(MAX_PUSH)
+        self.wheel = Wheel(MAX_PUSH, learned)
         self.settings = {"angle": 0.0, "push": 0.0, "hands": "fade", "brake": "keep"}   # hands: fade or stop. brake: keep or pause
 
     def request(self, mode, now):
