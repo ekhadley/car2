@@ -678,6 +678,7 @@ What can go wrong, how sure we are, and what avoiding it would cost.
 
 These need road tests, and the answers will change with what we learn.
 
+- **Calibrating itself** (Ethan's idea, 2026-12-31). About 30 seconds of driving would measure torque and how the wheel responds, that would be used for the drive, and it would be updated live when it turns out to be off. The road, the camera's position and the torque sensor can all shift between drives, and the gains found at 12 mph don't have to hold at other speeds. The model in `scratch/fit_loop.py` has about seven numbers, and these could be what it learns.
 - **Handing over between the driver and the program.** `hold_angle.py` drops its push all at once at 2.5 Nm. That is simple and clear, but gives a small jerk and has to be switched on again. The push could instead fade as the driver pushes and come back afterwards. Then small corrections don't end it, but it is less clear who is steering. Ethan doesn't want every touch of the wheel to switch it off.
 - **The brake.** Switching off at the brake is familiar and always within reach, but it ends lane keeping every time the car slows down. Staying on needs another quick way to switch off. The cruise control main switch, the blinkers and the pedals can all be read from the bus.
 - **How much force and angle to allow** on the road.
