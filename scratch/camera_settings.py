@@ -16,6 +16,8 @@ DATA = Path(__file__).parent.parent / "data"
 SETTINGS = [   # name, size, pictures per second, sharpness. 128 is the camera's default
     ("now", "1280x720", 30, 128),
     ("sharper", "1280x720", 30, 255),
+    ("sharper 210", "1280x720", 30, 210),
+    ("sharper 170", "1280x720", 30, 170),
     ("full HD", "1920x1080", 30, 128),
     ("1024", "1024x576", 30, 128),
     ("1600", "1600x896", 30, 128),
