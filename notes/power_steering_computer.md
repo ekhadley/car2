@@ -648,6 +648,24 @@ It keeps most of these between drives and changes them slowly, so it relies on g
 - Its numbers for the RAV4 don't carry over. Those cars take a torque request directly, and here the push goes through the curve of the motor's help, which also fades with speed. That curve is measured (`wheel.py`) and could go in front of the formula.
 - The recorded drives can give rough starting values. They are rough because the driver's hands turned the wheel too.
 
+### Plugging in starts everything, 2026-12-31
+
+`plug.py` on Gale, with the real hub, ESP, CAN adapter and camera. How to use it is in the README. The times are from Gale's log.
+
+| What | Result |
+|---|---|
+| Hub plugged in, Gale asleep with its lid closed | twice: it woke, and "ready" came 6.9 and 6.6 s after that. About 2 s of this is the wait before anything is said |
+| Hub plugged in, Gale awake | once: "ready" after 6.1 s |
+| Unplugged while parked, twice | `drive.py` ended after 5 s, and Gale slept within 8 s with its lid closed |
+| `drive.py` failed while it steered at 60 mph (17:17:33) | pass-through was on again 1.8 s later, with the wheel at 1.6 degrees and 0.1 Nm from the hands. The car reported no steering fault. It steered again 9 s later, when cruise control was set again |
+| Gale switched on with the hub plugged in | `drive.py` failed 6 times in 90 s, because it needed Tailscale's address. It doesn't any more. Not repeated since |
+
+- **Only one case of the relays switching on while moving is measured,** with a straight wheel and light hands. In a curve it is untested. `plug.py` waits until the hands push with less than 1 Nm.
+- **systemd-logind can let Gale sleep again right after the cable woke it:** after 19 s at 16:45, and after 40 ms at 17:33. Since then `plug.py` blocks that, and waits 32 s for the car's devices (an agent's choice, just above the 30 s in logind's settings). Tested with a pretend lid only.
+- **The cable's plug in the wrong port switches Gale off** (17:34, HDMI or USB-A, by accident). Covering those ports would prevent it. Software can't.
+- **The CAN adapter came up in its bootloader** at two of the first plug-ins through the hub, both about a second after it was unplugged. Why isn't known: the quick replug, or its BOOT button being pressed. `plug.py` notices it and says to unplug for five seconds. That advice is a guess.
+- **Not tested in the car:** the chime, the dashboard without `drive.py`, a start without Hyprland, and the cable coming out while driving. Heat and sound with Gale closed in the backpack are also unknown.
+
 ### Parked tests of version 2 of the ESP's program, 2026-12-31
 
 Engine on, in Park, hands off unless it says otherwise. Data: `data/*_2026-12-31_12-54-46*` and `13-09-07*`. No steering fault in any of them.
