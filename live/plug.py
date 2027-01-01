@@ -137,7 +137,7 @@ class Plug:
 
 
 class Lid:
-    """Decides whether Gale must stay awake with its lid closed. On 2026-12-31 systemd-logind alone let it sleep again 40 ms after it woke up, and it crashed soon after that. So car-plug always blocks that, and lets go only when nothing is plugged in."""
+    """Decides whether Gale must stay awake with its lid closed. On 2026-12-31 systemd-logind alone let it sleep again 40 ms after it woke up, before the cable was found. So car-plug always blocks that, and lets go only when nothing is plugged in."""
 
     def __init__(self, slept):
         self.slept = slept       # seconds of sleep since Gale was switched on
