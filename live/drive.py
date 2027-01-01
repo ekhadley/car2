@@ -406,7 +406,7 @@ def control(args, parts, name):
     pilot = Pilot("pass" if esp and esp.status.mode == "pass" else "off", known.get("wheel"))
     place = steer.Place(known.get("aim", shared.offset), known.get("bend", 0.0))
     shared.offset = place.aim
-    placed, saved, behind, behind_said = 0, time.monotonic(), 0.0, False
+    placed, saved, behind, behind_said, limits_said = 0, time.monotonic(), 0.0, False, []
     if args.record:
         log = csv.writer(open(DATA / f"drive_{name}.control.csv", "w", buffering=1 << 14))
         log.writerow("time mode state share wanted target angle turning speed asked push hands seen assist esp black white red green slowest brake blinker gear lane_age spring friction pull aim bend".split())
@@ -491,6 +491,10 @@ def control(args, parts, name):
                     if behind > BEHIND and not behind_said:
                         say(f"the wheel is {behind:.1f} degrees off on average: what it learned doesn't fit")
                     behind_said = behind > BEHIND
+                    for what in pilot.wheel.learned.at_limit(car.speed):
+                        if what not in limits_said:   # once in each drive
+                            say(f"what it learned about the wheel is at its limit: {what}")
+                            limits_said.append(what)
                 if args.record and shared.speed > 5 and now - saved > SAVE_EVERY:
                     save_learned()
                     saved = now
@@ -511,7 +515,7 @@ def control(args, parts, name):
                 "esp": s and s.mode, "black": s and s.black, "white": s and s.white, "red": s and s.red, "green": s and s.green, "slowest": s and s.slowest,
                 "brake": car.brake if "224" in has else None, "blinker": car.blinker if adapter else None, "gear": car.gear if "3BC" in has else None,
                 "lane_age": round(age, 3) if seen else None,
-                "spring": round(float(np.interp(shared.speed, wheel.LEARN_SPEEDS, pilot.wheel.learned.spring)), 4), "friction": round(pilot.wheel.learned.friction, 4), "pull": round(pilot.wheel.learned.pull, 4),
+                "spring": round(float(np.interp(shared.speed, wheel.LEARN_SPEEDS, pilot.wheel.learned.spring)), 4), "friction": round(float(np.interp(shared.speed, wheel.LEARN_SPEEDS, pilot.wheel.learned.friction)), 4), "pull": round(pilot.wheel.learned.pull, 4),
                 "aim": round(place.aim, 3), "bend": round(place.bend, 4),
             }
             if log:

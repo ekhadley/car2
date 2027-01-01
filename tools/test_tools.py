@@ -180,10 +180,24 @@ def test_the_wheel_learns_what_a_heavier_wheel_needs():
 
 
 def test_shaking_makes_it_push_less_against_friction():
-    learned = wheel.Learned([0.0] * 6, 0.2, 0.0)
-    for _ in range(300):
-        learned.update(1.0, 2.0, 0.5, 2 * wheel.SHAKING, 14.0, bench.DT)
-    assert learned.friction < 0.05
+    controller = wheel.Wheel(3.0, {"spring": [0.0] * 6, "friction": 0.2, "pull": 0.0})
+    for i in range(500):
+        controller.push(0.0, 2 * np.sin(i * bench.DT * 2 * np.pi * 1.5), 0.0, 10.0, bench.DT)
+    assert controller.learned.friction[1] < 0.05 and controller.learned.friction[4] == 0.2   # only at that speed
+
+
+def test_it_learns_what_frees_the_wheel_from_a_wrong_start():
+    for start in (0.0, 0.4):
+        learned = wheel.Learned([start * 0.5] * 6, start, 0.0)
+        for i in range(300):
+            way, angle = (-1) ** i, 1.5 * np.sin(i)
+            learned.broke_free(0.13 * angle + 0.3 * way + 0.1, angle, way, 25.0)
+        assert abs(learned.friction[4] - 0.3) < 0.02 and abs(learned.spring[4] - 0.13) < 0.02 and abs(learned.pull - 0.1) < 0.02, learned.values()
+
+
+def test_it_says_which_learned_value_is_at_its_limit():
+    learned = wheel.Learned([0.1] * 6, [0.1] * 4 + [wheel.MOST["friction"]] * 2, 0.0)
+    assert learned.at_limit(25.0) == ["friction"] and learned.at_limit(14.0) == []
 
 
 def test_the_place_in_the_lane_is_learned_from_the_driver():

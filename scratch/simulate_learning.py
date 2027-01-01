@@ -60,8 +60,7 @@ class Car(SimulatedCar):
 if __name__ == "__main__":
     kind, aim, learns = sys.argv[1], float(sys.argv[2]), sys.argv[3] == "1"
     if not learns:
-        wheel.LEARN_SPRING = wheel.LEARN_FRICTION = 0.0
-        wheel.PULL_TIME = 1e9
+        wheel.LEARN, wheel.SHAKING = 0.0, 1e9
     many = len(wheel.LEARN_SPEEDS)
     start = {"known": None, "nothing": {"spring": [0.0] * many, "friction": 0.0, "pull": 0.0}, "limit": {"spring": [wheel.MOST["spring"]] * many, "friction": wheel.MOST["friction"], "pull": wheel.MOST["pull"]}}[kind]
     bench.seed(0)

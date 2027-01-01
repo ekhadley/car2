@@ -619,6 +619,20 @@ From the tests above, with the model in `tools/bench.py`. An agent's analysis, n
 - **One damaged line from the CAN adapter (`72B`) stopped the program at 60 mph,** at 17:17:33. The steering went back to the driver, and `plug.py` had pass-through on again about 2 s later: the first time that the relays switched on in the moving car. Damaged lines are now left out and counted.
 - **Gale's clock jumped forward by 0.4 to 1.2 s** three times that day, when it got the time over the hotspot. The ESP's clock counted 0.02 s meanwhile. At 17:19:17 the picture seemed a second old, and the steering paused for a moment. The age of a picture is now measured with a clock that doesn't jump.
 
+### Why the car weaves, and the kick, 2026-12-31
+
+From the four drives with highway lane following that day, 15:36 to 17:22, and a simulation. The kick has not been tried in the car.
+
+- **The wheel sticks (measured).** Above 50 mph the car sways about every 4 to 5.5 s in most stretches, by 4 to 10 cm (standard deviation, 0.1 to 0.6 Hz). The wheel stands still 50 to 65% of the time, and is typically 0.75 degrees off when it breaks free. It comes 0.35 to 0.95 s after the wanted angle. The car then turns with the wheel almost at once.
+- **Friction makes the delay, not the camera or the computer (simulated, 55 mph).** With the friction the car swayed by about 6 cm. Without the camera's and computer's delay it was 6.3 to 6.5, with half the friction 2.7 to 3.4, and with none 1.9 to 2.5.
+- **What frees the wheel (measured):** about 0.35 of help, at 31 and at 56 mph, from 419 breakaways. The pull toward the center is about 0.11 per degree at 56 mph and 0.06 at 31. The rule that learned from "the wheel is behind" had arrived at 0.20 to 0.25 for that pull.
+- **The kick** (`wheel.py`): help in the direction of the error, as large as the friction that it learned at that speed. Friction, spring and pull are now learned only from the moments when the wheel breaks free. Replayed on the recorded drives, this got to a friction of about 0.4 from a start at 0 and from a start at 0.5.
+- **Simulated at 55 mph with the camera in the loop,** 50 s each: the sway was 3.8, 4.0 and 5.4 cm, against 5.7, 6.2 and 6.4 before. Starting with a friction of 0 it was still 6.2 in the first minute, and with 0.4 it was 3.5.
+- **Shaking at low speed is the risk.** The model says 0.24 to 0.46 degrees at 34 mph, against 0.13 to 0.33 before. For the version that shook in the car at 15:51 it says 0.43 to 1.38, and the car did 0.72. With everything learned at its limit, a light wheel shakes by up to 2.7 degrees at 22 mph on the model, until the detector has brought the kick down.
+- **Shaking is now seen in the wheel's own quick movements** (`QUICK`, `SHAKING`), and lowers the kick only at that speed. In the recorded drives that measure was 0.62 degrees where the wheel shook and 0.08 to 0.28 in the calm ones. The one before looked at the error: 0.65 against 0.23 to 0.43. It took lateness for shaking, and on the model it then removed the kick.
+- **Halving and doubling** `KICK_AT`, `LEARN` and `FORGET` changed little on the model, except that `KICK_AT` 1.0 makes the wheel later at 56 mph (0.28 s, against 0.17). `SHAKING` matters more: at 0.2 most of the kick is lost at low speed.
+- **Not built:** learning the delay that openpilot's model is told (`STEER_DELAY`, a guess of 0.275 s). At 0.65 it answers about 0.2 s earlier at 55 mph. With fixed numbers, a kick and a delay of 0.6 together got to about 2.9 cm.
+
 ### How openpilot steers and calibrates itself
 
 Read in its source code on 2026-12-31. The links go to the versions that were read. This is about cars that take a torque request, such as the 2016-18 RAV4. Nothing of it is built here.

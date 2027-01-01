@@ -31,8 +31,7 @@ def run(job):
     p = np.array(p)
     p[1], p[4] = friction, spring
     if not learns:
-        wheel.LEARN_SPRING = wheel.LEARN_FRICTION = 0.0
-        wheel.PULL_TIME = 1e9
+        wheel.LEARN, wheel.SHAKING = 0.0, 1e9
     wheel.START = start
     bench.seed(0)
     controller = wheel.Wheel(3.0)
@@ -51,4 +50,4 @@ if __name__ == "__main__":
             results = list(pool.map(run, [(wanted, w, start, learns) for w in WHEELS]))
         print(f"\n{name}\n  mph spring friction | first 30 s: off late shaking | last minute: off late shaking | learned at this speed: spring friction pull")
         for (speed, spring, friction), (n, v) in zip(WHEELS, results):
-            print(f"  {speed * 2.237:3.0f} {spring:6.2f} {friction:8.2f} | {n[0]:15.2f} {n[1]:4.2f} {n[2]:7.2f} | {n[3]:16.2f} {n[4]:4.2f} {n[5]:7.2f} | {np.interp(speed, wheel.LEARN_SPEEDS, v['spring']):.3f} {v['friction']:.2f} {v['pull']:+.2f}")
+            print(f"  {speed * 2.237:3.0f} {spring:6.2f} {friction:8.2f} | {n[0]:15.2f} {n[1]:4.2f} {n[2]:7.2f} | {n[3]:16.2f} {n[4]:4.2f} {n[5]:7.2f} | {np.interp(speed, wheel.LEARN_SPEEDS, v['spring']):.3f} {np.interp(speed, wheel.LEARN_SPEEDS, v['friction']):.2f} {v['pull']:+.2f}")
