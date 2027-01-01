@@ -5,6 +5,7 @@
 When one of the car's devices appears, a chime sounds. It then keeps Gale awake with its lid closed, starts recorder.py, and starts drive.py once all three devices are there, and again whenever it failed. When the engine is on, it switches pass-through on, so that cruise control can start the lane keeping. A voice says how it is.
 When the cable is unplugged while the car stands still, it ends drive.py, and Gale sleeps if its lid is closed. When that happens while driving, it waits for the cable and brings everything back, also while the car moves (Ethan's choice).
 When Hyprland runs and the lid is open, it opens the dashboard in Firefox: once when the desktop starts, whenever the lid is opened, and when the cable is plugged in.
+It also decides when Gale may sleep with its lid closed (Lid), so that Gale can't fall asleep again before the cable that woke it was found.
 start.py and the button on the dashboard can tell it to leave drive.py alone (/hold). That ends when the cable is unplugged.
 
 The spoken sentences and the chime are in live/voice/. After a change of PHRASES, run python tools/make_voice.py.
@@ -12,6 +13,7 @@ The spoken sentences and the chime are in live/voice/. After a change of PHRASES
 import json
 import os
 import re
+import signal
 import subprocess
 import threading
 import time
@@ -60,6 +62,7 @@ RETRY = 3              # from one start to the next, when drive.py reports an er
 SILENCE = 15           # without an answer from drive.py until it is started again
 ASK_AGAIN = 2          # between two tries to switch pass-through on
 FAILURES = 3           # starts in a row that failed, until it says so
+SETTLE = 32            # after waking up with the lid closed, for which it waits for a device. systemd-logind itself doesn't act on the lid in the first 30 s, or so its manual says
 
 
 class Plug:
@@ -133,6 +136,22 @@ class Plug:
         return None, "switching"
 
 
+class Lid:
+    """Decides whether Gale must stay awake with its lid closed. On 2026-12-31 systemd-logind alone let it sleep again 40 ms after it woke up, and it crashed soon after that. So car-plug always blocks that, and lets go only when nothing is plugged in."""
+
+    def __init__(self, slept):
+        self.slept = slept       # seconds of sleep since Gale was switched on
+        self.since, self.wait = -1e9, 0
+
+    def block(self, now, slept, closed, busy):
+        if slept - self.slept > 0.5:   # it just woke up
+            self.slept, self.since, self.wait = slept, now, SETTLE
+        if busy or not closed:
+            self.since, self.wait = now, 0
+            return True
+        return now - self.since <= self.wait
+
+
 # ---- sound
 
 def say(what):
@@ -155,6 +174,20 @@ def set_loudness(volume, muted):
 
 def lid_open():
     return "open" in next(Path("/proc/acpi/button/lid").glob("*/state")).read_text()
+
+
+def slept():
+    return time.clock_gettime(time.CLOCK_BOOTTIME) - time.clock_gettime(time.CLOCK_MONOTONIC)
+
+
+def block_lid():
+    return subprocess.Popen(["systemd-inhibit", "--what=handle-lid-switch", "--who=plug.py", "--why=it decides when Gale may sleep", "sleep", "infinity"], start_new_session=True)
+
+
+def falls_asleep():
+    """Whether systemd-logind has begun to let Gale sleep."""
+    answer = subprocess.run(["busctl", "get-property", "org.freedesktop.login1", "/org/freedesktop/login1", "org.freedesktop.login1.Manager", "PreparingForSleep"], capture_output=True, text=True, check=True).stdout
+    return answer.split()[1] == "true"
 
 
 def desktop():
@@ -187,6 +220,8 @@ class Watch:
         self.how, self.since, self.said = "idle", time.monotonic(), None
         self.window = None             # the desktop on which the dashboard was opened, since the lid was opened
         self.trouble = ""              # why drive.py ended the last time
+        self.lid = Lid(slept())
+        self.blocker = None            # the process that keeps Gale from sleeping when its lid is closed
         self.events = []
         self.shown = {}                # for the dashboard. Replaced as a whole
 
@@ -258,6 +293,7 @@ class Watch:
                 self.trouble = ""
         self.show(here, how)
         self.open_window(here)
+        self.mind_lid(here)
 
     def show(self, here, how):
         self.shown = {"devices": {name: name in here for name in start.LINKS}, "how": how, "text": (PHRASES | SHOWN)[how], "held": self.plug.held, "trouble": self.trouble, "events": self.events}
@@ -268,6 +304,16 @@ class Watch:
         elif (found := desktop()) and found != self.window:
             show_dashboard(*found, in_front=bool(here))
             self.window = found
+
+    def mind_lid(self, here):
+        block = self.lid.block(time.monotonic(), slept(), not lid_open(), self.active or bool(here) and not self.plug.held)
+        if self.blocker and not block and not falls_asleep():
+            self.note("the lid is closed and nothing is plugged in, so Gale may sleep")
+            os.killpg(self.blocker.pid, signal.SIGTERM)
+            self.blocker.wait()
+            self.blocker = None
+        elif not self.blocker and (block or falls_asleep()):   # also on the way to sleep, so that it is there when Gale wakes up
+            self.blocker = block_lid()
 
     def hold(self, on):
         with self.turn:

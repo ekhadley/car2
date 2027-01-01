@@ -73,6 +73,8 @@ start.ADDRESS, start.devices, start.start_drive, start.stop_drive, start.systemc
 start.keep_awake, start.stop_rest = lambda: note("(stays awake)"), lambda: note("(may sleep)")
 plug.say, plug.loudness, plug.set_loudness = say, lambda: ("0.70", False), lambda *what: note(f"(volume {what[0]})")
 plug.lid_open, plug.desktop, plug.show_dashboard = lambda: lid, lambda: ("desk", "wayland-1"), lambda name, socket, in_front: note(f"(window, {'in front' if in_front else 'behind'})")
+plug.block_lid = lambda: note("(lid blocked)") or subprocess.Popen(["sleep", "infinity"], start_new_session=True)
+plug.falls_asleep = lambda: False
 mode = lambda: shown().get("mode")
 how = lambda: shown()["plug"]["how"]
 try:
@@ -80,7 +82,7 @@ try:
     web.serve(plug.Page, plug.PORT)
     threading.Thread(target=plug.watch.run, daemon=True).start()
     assert how() == "idle" and "source" not in shown() and b"Gale and the car" in urllib.request.urlopen(DASHBOARD).read()
-    assert heard == ["(window, behind)"], heard
+    assert heard == ["(window, behind)", "(lid blocked)"], heard
     connect()
     until(lambda: "chime" in heard, 1)
     until(lambda: mode() == "pass")
@@ -115,11 +117,18 @@ try:
 
     lid = False
     time.sleep(1)
+    assert plug.watch.blocker
     lid = True
     time.sleep(1)
+    lid = False
     disconnect()
     until(lambda: how() == "idle", 10)
+    time.sleep(0.5)
     assert heard[-3:] == ["ended", "(volume 0.70)", "(may sleep)"], heard
+    assert not plug.watch.blocker, "Gale could not sleep"
+    plug.falls_asleep = lambda: True
+    time.sleep(1)
+    assert plug.watch.blocker, "not blocked for the time after waking up"
     print("ok")
 finally:
     stop_drive()

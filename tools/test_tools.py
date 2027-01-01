@@ -145,6 +145,17 @@ def test_held_it_starts_nothing_until_the_cable_was_out():
     assert [p.step(now, here, False, None) for now, here in ((0, ALL), (99, ALL), (100, set()), (106, set()))] == [(None, "held"), (None, "held"), (None, "gone"), ("end", "idle")]
 
 
+def test_it_sleeps_with_the_lid_closed_but_not_right_after_waking_up():
+    lid = plug.Lid(100.0)
+    assert lid.block(0, 100.0, False, False)        # the lid is open
+    assert not lid.block(1, 100.0, True, False)     # closed
+    assert lid.block(2, 700.0, True, False)         # it slept for 10 minutes and woke up
+    assert lid.block(2 + plug.SETTLE - 1, 700.0, True, False)
+    assert not lid.block(2 + plug.SETTLE + 1, 700.0, True, False)   # nothing came
+    assert lid.block(60, 900.0, True, False) and lid.block(61, 900.0, True, True) and lid.block(999, 900.0, True, True)   # the cable came
+    assert not lid.block(1000, 900.0, True, False)   # and went
+
+
 def test_every_sentence_has_its_sound():
     assert {path.stem for path in plug.VOICE.glob("*.wav")} == {name.replace(" ", "_") for name in plug.PHRASES} | {"chime"}
 
