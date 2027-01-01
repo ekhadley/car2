@@ -22,7 +22,7 @@ MAX_PUSH = 3.0           # Nm. The ESP has the same limit
 LANE_SPEEDS = (8, 31)    # m/s, 29 to 112 km/h: where it follows the lane. Claude's guess. Below that, turns are too tight for it
 GIVE_WAY = (1.0, 2.5)    # Nm from the driver's hands where its push begins to fade, and where it is gone. Claude's guess. Ethan usually steers with 0.7, and 2.5 was tried while parked
 RETURN = 1.0             # seconds in which the push comes back after the driver lets go
-FADE = 0.7               # seconds in which the push goes away when the lane is lost, still holding the last wanted angle. At once would let the wheel spring back in a curve. Claude's guess
+FADE = 0.7               # seconds in which the push goes away when the lane is lost. At once would let the wheel spring back in a curve. Claude's guess
 MAX_ANGLE = 45           # degrees at the wheel. Past that it stops, because nothing it does needs that much
 ESP_SILENCE = 0.5        # seconds without an answer
 SWITCH_TIME = 0.5        # seconds for the ESP to switch on
@@ -80,7 +80,7 @@ class Pilot:
 
     def tick(self, now, dt, car, esp, esp_seen, lane_angle):
         """lane_angle: the wheel angle that follows the lane, in degrees to the left, or None. Returns the command for the ESP and its push."""
-        self.push = 0.0
+        before, self.push = self.push, 0.0
         if self.mode == "off":
             self.state = "off"
             return "off", 0.0
@@ -128,7 +128,7 @@ class Pilot:
         elif problem:
             room = 0.0
         self.last_angle = lane_angle
-        self.share = min(room, self.share + dt / RETURN)
+        share, self.share = self.share, min(room, self.share + dt / RETURN)
         self.state = "waiting" if problem else "driver" if room < 0.5 else "steering"
         self.why = problem
         if self.mode == "push":
@@ -137,4 +137,7 @@ class Pilot:
             wanted = lane_angle if self.mode == "lane" else self.settings["angle"]
             most = most_angle(car.speed)
             self.push = self.wheel.push(None if wanted is None else min(most, max(-most, wanted)), car.angle, car.turning, car.speed, dt, self.share)
+            if problem == "no lane":   # the push that was there when it lost the lane only shrinks, whatever the wheel does
+                low, high = sorted((0.0, esp.push))
+                self.push = min(high, max(low, before)) * self.share / share if share else 0.0
         return "on", self.push

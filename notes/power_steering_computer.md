@@ -582,7 +582,7 @@ From the tests above, with the model in `tools/bench.py`. An agent's analysis, n
 - **The car's messages are late:** the torque in `0x260` is about 13 ms old when Gale reads it (measured against the ESP), and the turning speed in `0x025` is evened out over about 24 ms (fitted).
 - **While the wheel speeds up, the sensor reads 0.7 Nm per 1,000 degrees/s²** of its own weight, against 0.5 parked. When the wheel brakes, that pushes on in the old direction.
 - **On the model, two changes help**, each alone: letting the push change by 40 Nm per second in place of 15 (average overshoot 0.1 degrees in place of 0.9), or `MAX_ACC` 30 in place of 80, so that the wanted angle moves more gently (also 0.1). The first costs a safeguard: a wrong push would reach 3 Nm in 0.08 s and not 0.2. The second costs quickness, and can be set while `drive.py` runs.
-- **How far to trust the model:** predicting each drive from the two others, it ranked the three versions of the controller correctly, but its average overshoot was 4.1, 3.4 and 0.7 degrees where the wheel did 9.5, 4.8 and 1.9. All tests were at 11 to 17 mph.
+- **How far to trust the model:** predicting each drive from the two others, it ranked the three versions of the controller correctly, but its average overshoot was 6.4, 4.7 and 0.4 degrees where the wheel did 9.5, 4.8 and 1.9. All tests were at 11 to 17 mph.
 
 **Gale slept during the restart at 10:46.** Only `drive.py` kept it awake with the lid closed, so ending it to restart it suspended Gale in the same second, until the lid was opened 90 s later. `start.py` now holds Gale awake with a unit of its own, `car-awake`.
 
@@ -632,6 +632,15 @@ From the four drives with highway lane following that day, 15:36 to 17:22, and a
 - **Shaking is now seen in the wheel's own quick movements** (`QUICK`, `SHAKING`), and lowers the kick only at that speed. In the recorded drives that measure was 0.62 degrees where the wheel shook and 0.08 to 0.28 in the calm ones. The one before looked at the error: 0.65 against 0.23 to 0.43. It took lateness for shaking, and on the model it then removed the kick.
 - **Halving and doubling** `KICK_AT`, `LEARN` and `FORGET` changed little on the model, except that `KICK_AT` 1.0 makes the wheel later at 56 mph (0.28 s, against 0.17). `SHAKING` matters more: at 0.2 most of the kick is lost at low speed.
 - **Not built:** learning the delay that openpilot's model is told (`STEER_DELAY`, a guess of 0.275 s). At 0.65 it answers about 0.2 s earlier at 55 mph. With fixed numbers, a kick and a delay of 0.6 together got to about 2.9 cm.
+
+### Checks of the steering review, 2026-12-31
+
+`notes/steering_review_2026-12-31.md` lists 24 findings of other agents. An agent repeated the important ones with the real `pilot.py` and `core.c`, and looked for them in that day's recordings. Everything here was tried at the desk only, not in the car.
+
+- **The wheel model pushes as fast as the ESP.** In `tools/bench.py` the old command goes on until the new one arrives, as in `core.c`. With that, the kick still makes the wheel about half as late, with about the same shaking (22 to 56 mph, 8 wheels). One run with the camera in the loop swayed by 3 to 7 cm in each 10 s. The simulated numbers in the section about the kick are from a model whose push changed 25% slower.
+- **Old answers from the ESP** came in 7 of 12 starts of `drive.py`, 41 to 54 of them, and never during a run. `esp_link.py` takes an answer only when its number is newer than the last one. The dashboard shows how many it left out.
+- **The longest pause of the program while steering** was 0.39 s, at 60 mph. Why isn't known. In one step the target moved by 0.9 degrees, away from the wanted angle. The steering counts at most 0.04 s for one decision.
+- **The sum of the sensor's two signals** was 3478 to 3689 mV at the pins in 55 minutes of that afternoon. The ESP accepts 3097 to 3770. One wire that reads too low can look like up to about 2.6 Nm from the driver before the ESP notices (calculated). With a lower limit of 3400 mV that would be about 0.8 Nm. It costs installing the ESP's program again, and a limit that is closer to normal values. Not decided.
 
 ### How openpilot steers and calibrates itself
 
@@ -740,6 +749,9 @@ The first table is for the earlier programs, and the second for `drive.py`. All 
 | Gives way to the driver between 1.0 and 2.5 Nm, and comes back within 1 s | `GIVE_WAY`, `RETURN` in `pilot.py` | Claude's guess. Ethan's usual torque while driving is 0.7 Nm, and over 1.2 to 1.4 in a tenth of the time (measured) | A driver who holds the wheel firmly weakens the steering |
 | Follows the lane from 29 to 112 km/h | `LANE_SPEEDS` in `pilot.py` | Claude's guess | Nothing below that |
 | Waits while a blinker is on, out of D, or without a lane | `pilot.py` | Claude's choice | It comes back by itself, with a sound |
+| When the lane is lost, the push only shrinks, over 0.7 s | `FADE` in `pilot.py` | Claude's guess. It protects against a push that grows or turns around just after the lane is gone | It doesn't correct the wheel any more in that time |
+| Cruise control starts the steering only from pass-through | `drive.py` | Claude's choice, so that Off and faults last | After Off, pass-through has to be switched on at the dashboard |
+| Off and faults last until all of the car's messages stop | `plug.py` | Measured: with the ignition off, all six went silent in every recording that shows it | After a fault it takes switching the car off, or the dashboard |
 | At most 15 degrees, and 1.5 m/s² of sideways acceleration | `steer.py` | 15 is Claude's guess, 1.5 is Ethan's choice. In the recorded drives he used more than 1.5 about 0.5% of the time | Tighter curves are left to the driver |
 | The lane may be 0.4 s old | `MOST_LANE_AGE` in `drive.py` | Claude's guess. Usual is about 0.1 s | A frozen camera is noticed that much later. In the tests the push was gone after about 0.5 s |
 | Relays switch on only with less than 1 Nm from the hands | `CALM` in `pilot.py` | Claude's choice, since switching was only tried hands off. Switching off has no such check | Let go of the wheel for a moment to switch on |

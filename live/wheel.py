@@ -38,7 +38,7 @@ MAX_SUM = 3.0       # help that the slowly growing part may reach
 
 LEARN_SPEEDS = [5, 10, 15, 20, 25, 30]      # m/s
 START = {"spring": [0.02, 0.02, 0.03, 0.07, 0.13, 0.16], "friction": 0.2, "pull": 0.1}   # what it begins with, from the lane following at 55 mph and the tests at 10 to 17 mph of 2026-12-31. Between and above those it is a guess
-MOST = {"spring": 0.25, "friction": 0.4, "pull": 1.0}   # it never learns more than this. With all of them at the limit and no learning, a light wheel shakes on the model of tools/learning.py: by up to 2.7 degrees at 22 mph, and 0.6 at 56
+MOST = {"spring": 0.25, "friction": 0.4, "pull": 1.0}   # it never learns more than this. With all of them at the limit and no learning, a light wheel shakes on the model of tools/learning.py: by up to 2.6 degrees at 22 mph, and 0.9 at 56
 LEARN = 0.1             # how much of what was wrong about a breakaway it corrects. On the highway there are about 25 a minute
 STILL = 20              # decisions, 0.4 s, for which the wheel has to stand still before a breakaway
 BREAK = 12              # decisions, 0.24 s, in which it then has to move by MOVED

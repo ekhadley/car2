@@ -324,7 +324,7 @@ function health() {
     }
     if (now.parts.includes("esp")) {
         add("ESP", `${now.esp}, slowest loop ${number(now.slowest / 1000, 1)} ms`, now.esp === "fault" ? "bad" : now.slowest > 5000 ? "wait" : "")
-        add("Lost answers", `${now.lost}, garbled ${now.garbled}`, now.lost > 20 ? "wait" : "")
+        add("Lost answers", `${now.lost}, garbled ${now.garbled}, old ${now.repeated}`, now.lost > 20 ? "wait" : "")
         add("Sensor", `${now.red} + ${now.green} = ${now.red + now.green} mV`)
     }
     if (now.parts.includes("esp")) {

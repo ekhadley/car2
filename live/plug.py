@@ -2,11 +2,11 @@
 
     http://localhost:7441     the dashboard, also when nothing is plugged in or drive.py doesn't run. What belongs to drive.py is passed on to it
 
-When one of the car's devices appears, a chime sounds. It then keeps Gale awake with its lid closed, starts recorder.py, and starts drive.py once all three devices are there, and again whenever it failed. When the engine is on, it switches pass-through on, so that cruise control can start the lane keeping. A voice says how it is.
+When one of the car's devices appears, a chime sounds. It then keeps Gale awake with its lid closed, starts recorder.py, and starts drive.py once all three devices are there, and again whenever it failed. When it failed while steering, a voice says so at once. When the engine is on, it switches pass-through on, so that cruise control can start the lane keeping. A voice says how it is.
 When the cable is unplugged while the car stands still, it ends drive.py, and Gale sleeps if its lid is closed. When that happens while driving, it waits for the cable and brings everything back, also while the car moves (Ethan's choice).
 When Hyprland runs and the lid is open, it opens the dashboard in Firefox: once when the desktop starts, whenever the lid is opened, and when the cable is plugged in.
 It also decides when Gale may sleep with its lid closed (Lid), so that Gale can't fall asleep again before the cable that woke it was found.
-start.py and the button on the dashboard can tell it to leave drive.py alone (/hold). That ends when the cable is unplugged.
+start.py and the button on the dashboard can tell it to leave drive.py alone (/hold). That ends when the cable is unplugged, and without a cable it does nothing.
 
 The spoken sentences and the chime are in live/voice/. After a change of PHRASES, run python tools/make_voice.py.
 """
@@ -23,6 +23,7 @@ from pathlib import Path
 
 import start
 import web
+from car import MOST_AGE
 from pilot import CALM
 
 HERE = Path(__file__).parent
@@ -39,6 +40,7 @@ PHRASES = {
     "bootloader": "The car adapter is stuck. Unplug the cable for five seconds, then plug it in again.",
     "no picture": "The camera sends no picture.",
     "fault": "Steering fault. Lane keeping stays off.",
+    "stopped": "Lane keeping stopped. Take the wheel.",
     "failing": "The program keeps failing. Look at the dashboard.",
     "unplugged": "The cable came out.",
     "ended": "Unplugged. Goodbye.",
@@ -75,6 +77,8 @@ class Plug:
         self.gone = None         # since when no device is there
         self.started = self.answered = self.asked = -1e9
         self.failures = 0
+        self.steering = False    # a mode that steers was on
+        self.lost = False        # drive.py ended in such a mode, or stopped answering, since the last step
         self.on = False          # pass-through or more was on, in this run of drive.py and since the car was switched on
         self.stay_off = False    # switched off on the dashboard, or by a fault: it stays off until the car was off
         self.been_ready = False  # since the cable was plugged in
@@ -82,6 +86,9 @@ class Plug:
     def step(self, now, here, stuck, s):
         """here: the devices that are there. stuck: the CAN adapter is in its bootloader. s: what drive.py shows, or None.
         Returns what to do (start, pass, end or None) and how it is (a key of PHRASES or SHOWN)."""
+        failed = not s or s["error"] or "mode" not in s
+        self.lost = bool(self.steering and failed)
+        self.steering = not failed and s["mode"] not in ("off", "pass")
         if s:
             self.answered = now
             if s.get("speed") is not None:
@@ -108,20 +115,22 @@ class Plug:
             self.started = now
             self.failures += 1
             return "start", "starting"
-        if not s or s["error"] or "mode" not in s:
+        if failed:
             self.on = False
             return None, "failing" if self.failures > FAILURES else "starting"
 
-        if s["missing"]:
+        if len(s["missing"]) == len(MOST_AGE):   # all of them, as when the car is switched off. A single one can be late while driving
             self.on = self.stay_off = False
-            return None, "engine off" if self.been_ready else "engine"
-        if s["mode"] != "off":
+        elif s["mode"] != "off":
             self.on = self.been_ready = True
             self.stay_off, self.failures = False, 0
-            return None, "ready" if (s["picture"] or {}).get("rate") else "no picture"
-        if self.on:
+        elif self.on:
             self.on = False
             self.stay_off = not s["why"].startswith("the ESP")   # when the ESP restarted or was silent for a moment, it may go on
+        if s["missing"]:
+            return None, "engine off" if self.been_ready else "engine"
+        if s["mode"] != "off":
+            return None, "ready" if (s["picture"] or {}).get("rate") else "no picture"
         if s["warning"] or s["esp"] == "fault" or (self.stay_off and s["why"]):
             return None, "fault"
         if self.stay_off:
@@ -270,6 +279,11 @@ class Watch:
             if s is None and (unit := start.systemctl("is-active", "car-drive").stdout.strip()) in ("failed", "inactive"):
                 s = {"error": unit, "source": {"test": ""}}
         do, how = self.plug.step(now, here, stuck, s)
+        if self.plug.lost:   # said from here, because drive.py's own tone ends when it is started again
+            self.note(PHRASES["stopped"])
+            if self.volume:
+                say("stopped")
+            self.said = None   # so that it says when it is ready again
         if do == "start":
             if s and s["error"] != "inactive":
                 self.trouble = subprocess.run(["journalctl", "--user", "-u", "car-drive", "-n", "15", "-o", "cat", "--no-pager"], capture_output=True, text=True).stdout.strip() if unit == "failed" else s["error"].strip()
@@ -317,7 +331,7 @@ class Watch:
 
     def hold(self, on):
         with self.turn:
-            self.plug.held = on
+            self.plug.held = on and self.plug.plugged   # with nothing plugged in there is nothing to hold, and the next plug-in should work
             if on:
                 self.quiet()
 

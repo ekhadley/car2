@@ -8,7 +8,7 @@
 The model: the torque that the car's computer sees -> the motor's help, by the curve in wheel.py and late by a lag -> the wheel. The wheel has friction, which grows with the motor's force, damping, a force toward the center, and a steady pull that differs from test to test. While it speeds up, its own weight shows at the torque sensor. The road shakes it: as much as the predictions of the recorded tests are off.
 Friction that grows with the force predicted drives that it wasn't fitted to better than friction that is stronger at rest, in 3 of 3 drives.
 It is as good as the tests behind it, and says at which speeds those were. A score for another speed is a guess.
-Predicting each drive of 2026-12-31 from the two others, it put the three versions of the controller in the right order, but its overshoot was too small: 4.1, 3.4 and 0.7 degrees, where the wheel did 9.5, 4.8 and 1.9. So use it to compare settings, and not to say how far the wheel will overshoot.
+Predicting each drive of 2026-12-31 from the two others, it put the three versions of the controller in the right order, but its overshoot was mostly too small: 6.4, 4.7 and 0.4 degrees, where the wheel did 9.5, 4.8 and 1.9. So use it to compare settings, and not to say how far the wheel will overshoot.
 data/DRIVE.settings.jsonl says which code and settings a drive was made with, and check runs that same code. Help is in thousands of the units that the car reports, as in wheel.py.
 """
 import json
@@ -144,20 +144,20 @@ def show(p):
 
 @njit(cache=True)
 def move(state, asked, p, bias, road, rate, share, pushes, helps):
-    """The car for one decision: the ESP brings the push to what is asked, the motor follows, the wheel turns. state: angle, speed, help, push, how fast the wheel speeds up, reported speed."""
-    a, w, motor, push, acc, reported = state
-    goal = 0.0 if asked * push < 0 else asked
+    """The car for one decision: the ESP brings the push to what is asked, the motor follows, the wheel turns. state: angle, speed, help, push, how fast the wheel speeds up, reported speed, what was asked for before."""
+    a, w, motor, push, acc, reported, before_this = state
     for s in range(SUB):
         d = DT / SUB
-        if s >= 2:   # the command takes about 5 ms
-            push += min(rate * d, max(-rate * d, goal - push))
+        command = asked if s >= 2 else before_this   # the new one takes about 5 ms to arrive
+        goal = 0.0 if command * push < 0 else command
+        push += min(rate * d, max(-rate * d, goal - push))
         seen = push - WEIGHT * acc
         motor += d / MOTOR_LAG * (np.sign(seen) * np.interp(abs(seen), pushes, helps) * share - motor)
         before = w
         a, w = turn(a, w, motor + road, p, bias)
         acc += 0.25 * ((w - before) / d - acc)
         reported += d / p[6] * (w - reported)
-    return a, w, motor, push, acc, reported
+    return a, w, motor, push, acc, reported, asked
 
 
 HELPS = wheel.motor_help(wheel.PUSHES, 0)
@@ -168,7 +168,7 @@ def drive(wanted, p, bias, speed, shake, start=0.0, knock=None, code=wheel, cont
     controller = controller or code.Wheel(3.0)
     controller.release(start)
     share = float(np.interp(speed, wheel.HELP_SPEEDS, wheel.HELP))
-    state, angles, targets, seen = (start, 0.0, 0.0, 0.0, 0.0, 0.0), [], [], [(start, 0.0)] * 5
+    state, angles, targets, seen = (start, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0), [], [], [(start, 0.0)] * 5
     delay, road = (p[5] + MESSAGE) / DT, 0.0
     for i, goal in enumerate(wanted):
         if i == knock:

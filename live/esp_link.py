@@ -36,6 +36,7 @@ class Esp:
         self.port = serial.Serial(ports[0], 460800, timeout=0)  # opening it does not restart the ESP, as long as DTR and RTS stay equal
         self.rest = b""
         self.sent = self.answered = self.garbled = 0
+        self.repeated = 0         # old answers that came again
         self.status = self.seen = None
         self.readings = []        # (the line, what it says) since the last take_readings()
         self.last = None          # the last Readings
@@ -58,6 +59,9 @@ class Esp:
                 continue
             if isinstance(found, Readings):
                 self.readings.append((line.decode(), found))
+                continue
+            if not (self.status.number if self.status else 0) < found.number <= self.sent:   # the USB line sent old data again at 7 of 12 starts on 2026-12-31. Taken as new, it would hide what the driver's hands do
+                self.repeated += 1
                 continue
             self.status = found
             self.seen = now

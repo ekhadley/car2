@@ -6,15 +6,21 @@ import numpy as np
 
 import bench
 import can_adapter
+import car
 import drive
 import logs
+import pilot
 import plug
 import start
 import steer
 import web
 import wheel
+from esp_link import parse_line
 from recorder import Events
 from start import busy, problems
+
+sys.path.insert(0, str(logs.PROJECT / "firmware/esp"))
+import esp_core
 
 
 def test_the_recorder_knows_which_device_went_away():
@@ -48,7 +54,7 @@ def test_a_stronger_push_moves_the_model_further():
     p, bias, _ = models[0]
     reached = []
     for push in (0.5, 1.0, 1.5, 2.0):
-        state = (0.0,) * 6
+        state = (0.0,) * 7
         for _ in range(100):
             state = bench.move(state, push, np.array(p), bias, 0.0, 15.0, 0.4, wheel.PUSHES, bench.HELPS)
         reached.append(state[0])
@@ -127,9 +133,62 @@ def test_unplugging_the_parked_car_ends_it():
 def test_switched_off_by_hand_or_by_a_fault_stays_off_until_the_car_was_off():
     for why, how in (("", "switched off"), ("the car reports a steering fault: 0x394 is 00", "fault")):
         off = RUNS | {"why": why}
-        assert plugged((0, ALL, PASSES), (1, ALL, off), (60, ALL, off), (1, ALL, None), (1, ALL, off | {"why": ""}), (60, ALL, off | {"missing": ["025"]}), (60, ALL, off)) == \
+        assert plugged((0, ALL, PASSES), (1, ALL, off), (60, ALL, off), (1, ALL, None), (1, ALL, off | {"why": ""}), (60, ALL, off | {"missing": list(car.MOST_AGE)}), (60, ALL, off)) == \
             [(None, "ready"), (None, how), (None, how), (None, "starting"), (None, "switched off"), (None, "engine off"), ("pass", "switching")]
+        assert plugged((0, ALL, PASSES), (1, ALL, off | {"missing": ["025"]}), (60, ALL, off))[-1] == (None, how)   # one message that is late is not enough
     assert plugged((0, ALL, PASSES), (1, ALL, RUNS | {"why": "the ESP restarted by itself"}))[-1] == ("pass", "switching")
+
+
+def test_it_notices_when_the_steering_ended_by_itself():
+    steers = PASSES | {"mode": "lane", "speed": 25.0}
+    for here, after in ((ALL, steers | {"error": "x"}), (ALL, None), (ALL, {"error": "failed", "source": {"test": ""}}), (set(), steers | {"error": "x"})):
+        p = plug.Plug()
+        p.step(0, ALL, False, steers)
+        assert not p.lost
+        p.step(1, here, False, after)
+        assert p.lost
+        p.step(2, here, False, after)
+        assert not p.lost   # said once
+    p = plug.Plug()
+    p.step(0, ALL, False, PASSES)
+    p.step(1, ALL, False, None)
+    assert not p.lost   # it only passed the driver's push through
+
+
+def test_without_the_engine_it_is_not_ready():
+    assert plugged((0, ALL, PASSES), (1, ALL, PASSES | {"missing": ["025"]}), (9, ALL, PASSES | {"missing": list(car.MOST_AGE)}), (9, ALL, PASSES)) == [(None, "ready"), (None, "engine off"), (None, "engine off"), (None, "ready")]
+
+
+def test_when_the_lane_is_lost_the_push_only_shrinks():
+    """The pilot and the ESP's core.c together. The wheel doesn't move, and the wanted angle changed just before the lane was lost."""
+    for before, last, ticks in ((0.0, 8.0, 6), (1.0, -3.0, 2), (0.0, -8.0, 6), (3.0, 3.5, 100)):
+        esp, p, c, now = esp_core.Esp(), pilot.Pilot("pass"), car.Car(), 0.0
+        c.update("394", bytes(2), 1e9); c.update("3BC", bytes(8), 1e9); c.update("224", bytes(8), 1e9); c.update("260", bytes(8), 1e9)
+        c.update("0B4", bytes(5) + round(25 * 360).to_bytes(2, "big") + bytes(1), 1e9)
+        raw = round((before + car.STRAIGHT) / 0.1)
+        steps, tenths = divmod(raw + 7, 15)
+        c.update("025", (steps & 0xFFF).to_bytes(2, "big") + bytes(2) + bytes([((tenths - 7) & 0xF) << 4, 0]), 1e9)
+        assert abs(c.angle - before) < 0.01
+        p.request("lane", now)
+        wanted = [before] * 150 + [last] * ticks + [None] * 45
+        esp.step(0, 1748, 1766, esp_core.parse(b"1 start 0*" + esp_core.signed_line("1 start 0").strip()[-4:]))
+        for ms in range(1, 100):
+            esp.step(ms * 1000, 1748, 1766)
+        pushes = []
+        for i, angle in enumerate(wanted):
+            status = parse_line(esp.status().strip())
+            kind, push = p.tick(now, bench.DT, c, status, now, angle)
+            command = esp_core.parse(esp_core.signed_line(f"{i + 2} {kind} {round(push * 1000)}").strip())
+            for k in range(20):
+                ms += 1
+                esp.step(ms * 1000, 1748, 1766, command if k == 5 else None)
+                if angle is None and (i > 150 + ticks or k >= 5):   # from when the ESP heard of it
+                    pushes.append(esp.core.push)
+            now += bench.DT
+        sign = np.sign(pushes[0])
+        size = sign * np.array(pushes)
+        assert size[0] > 0.3 and size.min() >= 0 and np.diff(size).max() < 1e-6 and size[-1] == 0, (before, last, size[::20])
+        assert size[200] > 0.4 * size[0], "it should fade, and not end at once"
 
 
 def test_it_says_when_it_keeps_failing_and_leaves_a_recorded_drive_alone():

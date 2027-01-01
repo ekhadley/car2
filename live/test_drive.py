@@ -11,7 +11,7 @@ import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
-from fake_car import FakeCar, write
+from fake_car import FakeCar, esp_core, write
 
 DRIVE = "drive_2026-12-25_09-47-08"
 VIDEO, CAN, AIM = f"data/{DRIVE}.mkv", "data/can_2026-12-25_09-47-09.log", f"data/{DRIVE}.aim.json"
@@ -197,6 +197,32 @@ def parked_garbled_answers(run):
     assert low > 2.99 and state["garbled"] > 3
 
 
+def parked_old_answers_come_again(run):
+    run.on("push", push=1.0)
+    run.until(lambda s: s["push"] == 1.0)
+    run.car.hands = -1.2
+    run.until(lambda s: s["hands"] < -1.1)
+    for number in (3, 99999):   # from earlier in this run, and from a longer one before it
+        write(run.car.esp_port, esp_core.signed_line(f"{number} 3 off 0 0 1748 1766 204 206 1000 5 1"))
+    run.until(lambda s: s["repeated"] == 2)
+    state = run.state()
+    assert state["mode"] == "push" and state["hands"] < -1.1 and not any("restarted" in text for _, text in state["events"])
+
+
+def parked_pause_in_the_program(run):
+    run.on("angle", angle=10)
+    time.sleep(0.25)
+    run.process.send_signal(19)
+    time.sleep(0.4)
+    run.process.send_signal(18)
+    most, end = 0.0, time.monotonic() + 2
+    while time.monotonic() < end:
+        most = max(most, run.state()["target"])
+        time.sleep(0.01)
+    print(f"    after a pause of 0.4 s, the target went to {most:.1f} degrees at most, wanted 10")
+    assert 9.9 < most < 10.6
+
+
 def parked_holding_the_wheel(run):
     run.car.hands = 1.5
     run.until(lambda s: s["hands"] > 1.4)
@@ -272,6 +298,12 @@ def driving_cruise_starts_and_ends_it(run):
         run.until(lambda s: s["mode"] == "lane" and s["state"] == "steering", 10)
         run.car.say("399", ending)
         run.until(lambda s: s["mode"] == "pass" and s["push"] == 0, 1)
+    run.set(mode="off")
+    run.until(lambda s: s["esp"] == "off")
+    run.car.say("399", holding)
+    run.until(lambda s: s["cruise"])
+    time.sleep(1)
+    assert run.state()["mode"] == "off" and not run.car.esp.core.relays, "Off must stay off"
 
 
 def driving_camera_dies(run):

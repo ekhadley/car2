@@ -82,7 +82,7 @@ def sample(state):
         "battery": int((battery / "capacity").read_text()), "battery_status": (battery / "status").read_text().strip(), "watts": round(int((battery / "power_now").read_text()) / 1e6, 1),
         "wifi_percent": next((int(n.split(":")[1]) for n in networks if n.startswith("yes")), None), "temperature": max(temperatures, default=None), "load": float(Path("/proc/loadavg").read_text().split()[0]),
         "devices": sorted(set(connected().values()) & set(DEVICES.values())),
-        "drive": state and {**{k: state.get(k) for k in ("name", "mode", "speed", "lost", "garbled", "readings_lost", "longest", "slowest", "error")}, "pictures_per_second": picture.get("rate"), "picture_delay": picture.get("delay")},
+        "drive": state and {**{k: state.get(k) for k in ("name", "mode", "speed", "lost", "garbled", "repeated", "readings_lost", "longest", "slowest", "error")}, "pictures_per_second": picture.get("rate"), "picture_delay": picture.get("delay")},
     }
 
 

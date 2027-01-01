@@ -30,7 +30,7 @@ class Car(SimulatedCar):
         self.p, _, self.shake = json.loads(bench.MODEL.read_text())["models"][0]
         self.p = np.array(self.p)
         self.p[1] = FRICTION
-        self.state, self.road, self.clock, self.log = (0.0,) * 6, 0.0, None, []
+        self.state, self.road, self.clock, self.log = (0.0,) * 7, 0.0, None, []
 
     def drive(self, t, frame, speed, real_curve, ready):
         self.seen = self.looker.look(t, self.redraw(frame), speed)

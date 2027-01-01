@@ -83,6 +83,8 @@ try:
     threading.Thread(target=plug.watch.run, daemon=True).start()
     assert how() == "idle" and "source" not in shown() and b"Gale and the car" in urllib.request.urlopen(DASHBOARD).read()
     assert heard == ["(window, behind)", "(lid blocked)"], heard
+    start.post(DASHBOARD + "/hold", on=True)   # with nothing plugged in, this must not keep the next plug-in from working
+    heard.clear()
     connect()
     until(lambda: "chime" in heard, 1)
     until(lambda: mode() == "pass")
@@ -100,9 +102,15 @@ try:
     assert shown()["speed"] > 20
     note("(pass-through is on again, while moving)")
 
+    start.post(DASHBOARD + "/set", mode="lane")
+    until(lambda: mode() == "lane")
+    time.sleep(0.5)
+    ready = heard.count("ready")
     process.kill()
+    until(lambda: "stopped" in heard, 3)
     until(lambda: heard.count("(starts drive.py)") == 3)
     until(lambda: mode() == "pass")
+    until(lambda: heard.count("ready") == ready + 1)
     note("(drive.py was killed, and is back)")
 
     car.say("0B4", FakeCar.steady(0.0)[1][2])

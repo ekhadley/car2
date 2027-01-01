@@ -59,6 +59,7 @@ PROJECT = HERE.parent
 DATA = PROJECT / "data"
 PORT = 7441
 PERIOD = 0.02
+MOST_STEP = 2 * PERIOD   # seconds that the steering counts for one decision. After a pause of 0.39 s on 2026-12-31 the target jumped by 0.9 degrees in one step
 LEARNED = DATA / "learned.json"
 NO_FILM = DATA / "no_film"   # while this file is there, drives are recorded without the camera's pictures. The dashboard makes and removes it
 SAVE_EVERY = 5        # seconds
@@ -474,12 +475,12 @@ def control(args, parts, name):
                     pilot.set(**request)
                 if cruise is not None and "399" in car.data and car.cruise != cruise:
                     say(f"cruise control {'holds a speed' if car.cruise else 'ended'}")
-                    if car.cruise:
+                    if car.cruise and pilot.mode == "pass":   # Off stays off
                         pilot.request("lane", now)
                     elif pilot.mode == "lane":
                         pilot.request("pass", now)
                 cruise = car.cruise if "399" in car.data else None
-                kind, push = pilot.tick(now, dt, car, esp.status, esp.seen, wanted)
+                kind, push = pilot.tick(now, min(dt, MOST_STEP), car, esp.status, esp.seen, wanted)
                 esp.send(kind, push)
                 if pilot.state != last_state:
                     say(pilot.state + (f": {pilot.why}" if pilot.why else ""))
@@ -526,7 +527,7 @@ def control(args, parts, name):
                     "name": name if args.record else "", "filming": args.film, "parts": parts, "why": pilot.why, "settings": pilot.settings | {"offset": shared.offset}, "most": round(float(steer.most_angle(shared.speed)), 1), "behind": round(behind, 2),
                     "picture": seen, "rows": ROWS.tolist(), "shift": args.shift, "steering": {"horizon": track.HORIZON, "focal": track.FOCAL, "height": track.HEIGHT, "distance": steer.look_ahead(shared.speed), "degrees_per_curvature": float(steer.wheel_angle(1, shared.speed))},
                     "missing": car.missing(now) if adapter else [], "warning": car.warning if "394" in has else None, "cruise": car.cruise if adapter else None,
-                    "longest": round(longest * 1000), "lost": esp.sent - esp.answered - 1 if esp else None, "garbled": esp.garbled if esp else None, "can_garbled": adapter.garbled if adapter else None, "readings_lost": esp.lost if esp else None, "events": list(events),
+                    "longest": round(longest * 1000), "lost": esp.sent - esp.answered - 1 if esp else None, "garbled": esp.garbled if esp else None, "repeated": esp.repeated if esp else None, "can_garbled": adapter.garbled if adapter else None, "readings_lost": esp.lost if esp else None, "events": list(events),
                 }
     except Exception:
         failed = True
