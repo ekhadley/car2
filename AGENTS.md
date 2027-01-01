@@ -30,6 +30,10 @@ Tracking rewrites the cleaned file. Rerun steering afterward to restore wheel an
 
 Use four spaces, `snake_case` for modules and functions, and uppercase constants such as `ROW_ANCHORS`. Group imports at the top. Start scripts with a docstring describing usage and outputs. No formatter or linter is configured.
 
+## Numbers that need tuning
+
+Before tuning a number, ask in this order: Can it be removed? Can it be measured directly while driving? Can a short calibration find it? Keep it fixed if it is a safety limit, a preference of Ethan's, or if halving and doubling it hardly matters. Anything learned needs limits, a warning when it sits at one, and a test that it gets to the right value from a wrong start.
+
 ## Testing and evaluation
 
 Use the offline scripts for validation. Nothing real is connected or moved by these:
